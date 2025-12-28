@@ -1,0 +1,1977 @@
+"""
+Сервис работы с AI-изображениями (Gemini 3 Pro Image)
+Централизованные промпты для максимально реалистичной генерации причёсок
+"""
+
+import asyncio
+import io
+import logging
+import time
+import hashlib
+from typing import Optional, Literal
+
+from PIL import Image
+from google import genai
+from google.genai import types
+import httpx
+
+from config import config
+
+logger = logging.getLogger(__name__)
+
+
+class AIImagesError(Exception):
+    """Ошибка при работе с AI-изображениями"""
+    def __init__(self, message: str, error_code: str = "internal_error"):
+        super().__init__(message)
+        self.error_code = error_code
+        self.user_message = message
+
+
+class AIImagesBadInputError(Exception):
+    """Кастомная ошибка для плохих входных фото."""
+    pass
+
+
+# ============== SIMILARITY CONTROL ==============
+
+# Порог, после которого считаем картинку "слишком похожей" на оригинал.
+# Было ~0.95, теперь 0.985 для уменьшения количества ретраев.
+SIMILARITY_THRESHOLD = 0.985
+
+# Если поставить True — полностью отключаем фильтр похожести.
+DISABLE_SIMILARITY_FILTER = False
+
+
+# ============== BASE HAIRSTYLE RULES ==============
+
+BASE_HAIRSTYLE_RULES = """
+Ты редактируешь только причёску человека на фото.
+
+Обязательно:
+- Сохрани лицо 1 в 1: форма лица, черты, пропорции, мимика и выражение НЕ меняются.
+- Сохрани цвет кожи, оттенок глаз и форму бровей без изменений.
+- Не меняй фон, одежду, освещение и ракурс.
+- Не добавляй макияж, украшения, татуировки, фильтры или эффекты.
+- Все изменения должны касаться только волос на голове (и, при необходимости, формы бороды/усов).
+- Волосы должны выглядеть максимально фотореалистично, как на настоящем фото, без мультяшности и размытия.
+
+Если требуется изменить длину/объём, делай это за счёт укладки и формы причёски, а не изменения геометрии лица.
+"""
+
+
+# ============== IMAGE VALIDATION ==============
+
+# Очень мягкий минимум - принимаем любые нормальные телефонные фото
+MIN_SIDE = 256           # реальный минимум (только против микроскопических картинок)
+MIN_FILE_SIZE = 10 * 1024  # 10 KB
+
+
+def validate_input_image(raw_bytes: bytes) -> Image.Image:
+    """
+    Валидирует входное фото и возвращает PIL.Image в формате RGB,
+    если всё ок. Иначе бросает AIImagesBadInputError с
+    человекочитаемым текстом по-русски.
+    
+    Args:
+        raw_bytes: Исходное изображение в байтах
+        
+    Returns:
+        Image.Image: Валидированное изображение в формате RGB
+        
+    Raises:
+        AIImagesBadInputError: Если фото не проходит валидацию
+    """
+    if len(raw_bytes) < MIN_FILE_SIZE:
+        raise AIImagesBadInputError(
+            "Фото слишком маленького размера. Загрузите фото нормального качества (не скриншот с низким качеством)."
+        )
+    
+    try:
+        img = Image.open(io.BytesIO(raw_bytes))
+        img = img.convert("RGB")
+    except Exception as e:
+        logger.warning(f"Failed to read image: {e}")
+        raise AIImagesBadInputError(
+            "Не удалось прочитать фото. Загрузите обычный JPEG или PNG без сильной компрессии."
+        )
+    
+    # НЕ проверяем размер здесь - это сделает prepare_face_image_for_gemini()
+    # после умного upscale
+    
+    return img
+
+
+# ============== RETRY HELPER ==============
+
+async def call_gemini_with_retries(make_request_coroutine, *, max_retries: int = 2):
+    """
+    Обёртка для устойчивых запросов к Gemini.
+    - Ретраит httpx.RequestError, DNS/timeout и 5xx/UNAVAILABLE.
+    - Не ретраит 4xx (особенно 400).
+    
+    Args:
+        make_request_coroutine: Корутина, которая делает запрос к Gemini
+        max_retries: Максимальное количество попыток (по умолчанию 2)
+        
+    Returns:
+        Результат выполнения make_request_coroutine
+        
+    Raises:
+        RuntimeError: Если все попытки исчерпаны
+        AIImagesError: Если ошибка не ретраится (4xx)
+    """
+    attempt = 0
+    last_error = None
+    
+    while attempt <= max_retries:
+        try:
+            return await make_request_coroutine()
+        except httpx.RequestError as e:
+            last_error = e
+            attempt += 1
+            if attempt <= max_retries:
+                wait_time = 2 * attempt
+                logger.warning(f"Network error (attempt {attempt}/{max_retries + 1}), retrying in {wait_time}s: {e}")
+                await asyncio.sleep(wait_time)
+            else:
+                break
+        except Exception as e:
+            # Проверяем текст/тип ошибки на 503/UNAVAILABLE
+            msg = str(e)
+            if "503" in msg or "UNAVAILABLE" in msg or "500" in msg or "Internal Server Error" in msg:
+                last_error = e
+                attempt += 1
+                if attempt <= max_retries:
+                    wait_time = 2 * attempt
+                    logger.warning(f"Temporary server error (attempt {attempt}/{max_retries + 1}), retrying in {wait_time}s: {e}")
+                    await asyncio.sleep(wait_time)
+                else:
+                    break
+            else:
+                # 400 и прочие "логичные" ошибки — не ретраим
+                raise
+    
+    raise RuntimeError(
+        f"Сервис генерации изображения временно недоступен. Попробуйте позже. Детали: {last_error}"
+    )
+
+
+# ============== LOGGING HELPERS ==============
+
+def _compute_md5_hash(image_bytes: bytes) -> str:
+    """
+    Вычисляет MD5-хэш изображения для диагностики изменений.
+    
+    Args:
+        image_bytes: Байты изображения
+        
+    Returns:
+        str: MD5 хэш в hex формате
+    """
+    return hashlib.md5(image_bytes).hexdigest()
+
+
+def _check_image_similarity(img1_bytes: bytes, img2_bytes: bytes, threshold: float = 0.95) -> bool:
+    """
+    Проверяет, слишком ли похожи два изображения (простая проверка на основе downscaled L2).
+    Используется для определения, нужно ли делать повторный запрос с более жёстким промптом.
+    
+    Args:
+        img1_bytes: Байты первого изображения (оригинал)
+        img2_bytes: Байты второго изображения (результат)
+        threshold: Порог похожести (0.0-1.0). Если выше threshold, считаем слишком похожими.
+                   По умолчанию 0.95 (95% похожести)
+    
+    Returns:
+        bool: True если изображения слишком похожи, False если достаточно разные
+    """
+    try:
+        # Открываем изображения
+        img1 = Image.open(io.BytesIO(img1_bytes)).convert('RGB')
+        img2 = Image.open(io.BytesIO(img2_bytes)).convert('RGB')
+        
+        # Приводим к одинаковому размеру (downscale для быстрого сравнения)
+        target_size = (64, 64)  # Маленький размер для быстрого сравнения
+        img1_small = img1.resize(target_size, Image.Resampling.LANCZOS)
+        img2_small = img2.resize(target_size, Image.Resampling.LANCZOS)
+        
+        # Преобразуем в numpy массивы для вычисления L2 расстояния
+        import numpy as np
+        arr1 = np.array(img1_small, dtype=np.float32)
+        arr2 = np.array(img2_small, dtype=np.float32)
+        
+        # Вычисляем нормализованное L2 расстояние (MSE)
+        mse = np.mean((arr1 - arr2) ** 2)
+        max_mse = 255.0 ** 2  # Максимально возможное MSE для RGB
+        similarity = 1.0 - (mse / max_mse)  # 1.0 = идентичные, 0.0 = полностью разные
+        
+        logger.debug(f"Image similarity check: similarity={similarity:.3f}, threshold={threshold}")
+        
+        return similarity >= threshold
+    except Exception as e:
+        # Если не удалось проверить (например, нет numpy), считаем что не похожи
+        logger.warning(f"Failed to check image similarity: {e}")
+        return False
+
+
+def _log_gemini_request_details(
+    mode: str,
+    view_type: str,
+    image_size: tuple[int, int],
+    mime_type: str,
+    prompt_length: int,
+    contents_structure: list,
+    config_obj: types.GenerateContentConfig,
+) -> None:
+    """
+    Логирует детали запроса к Gemini для диагностики.
+    
+    Args:
+        mode: Режим (preset/custom/reference)
+        view_type: Тип ракурса (single/front/profile)
+        image_size: Размер изображения (width, height)
+        mime_type: MIME-тип изображения
+        prompt_length: Длина промпта в символах
+        contents_structure: Структура contents (список типов частей)
+        config_obj: Конфигурация запроса
+    """
+    # Формируем описание структуры contents без бинарных данных
+    parts_desc = []
+    for content in contents_structure:
+        if hasattr(content, 'parts'):
+            part_types = []
+            for part in content.parts:
+                if hasattr(part, 'inline_data'):
+                    part_types.append("IMAGE")
+                elif hasattr(part, 'text'):
+                    part_types.append("TEXT")
+                else:
+                    part_types.append("UNKNOWN")
+            parts_desc.append(f"({content.role if hasattr(content, 'role') else 'user'}, {part_types})")
+    
+    logger.info(
+        f"AIImagesService: Gemini request (mode={mode}, {view_type}): "
+        f"size={image_size[0]}x{image_size[1]}, mime={mime_type}, "
+        f"prompt_len={prompt_length}, contents={parts_desc}, "
+        f"response_modalities={getattr(config_obj, 'response_modalities', 'N/A')}"
+    )
+
+
+def _extract_gemini_error_details(exception: Exception) -> dict:
+    """
+    Извлекает детали ошибки из исключения Google API.
+    
+    Args:
+        exception: Исключение от Google API
+        
+    Returns:
+        dict: Словарь с деталями ошибки
+    """
+    details = {
+        "error_type": type(exception).__name__,
+        "error_message": str(exception),
+        "error_repr": repr(exception),
+    }
+    
+    # Пытаемся извлечь детали из атрибутов исключения
+    if hasattr(exception, 'response'):
+        details["has_response"] = True
+        try:
+            if hasattr(exception.response, 'text'):
+                details["response_text"] = exception.response.text[:500]  # Ограничиваем длину
+            if hasattr(exception.response, 'status_code'):
+                details["status_code"] = exception.response.status_code
+            if hasattr(exception.response, 'json'):
+                try:
+                    details["response_json"] = exception.response.json()
+                except:
+                    pass
+        except:
+            pass
+    elif hasattr(exception, 'status_code'):
+        details["status_code"] = exception.status_code
+    elif hasattr(exception, 'code'):
+        details["code"] = exception.code
+    
+    # Пытаемся найти JSON в строке ошибки
+    error_str = str(exception)
+    if "{" in error_str:
+        try:
+            import json
+            # Ищем JSON-блок в строке
+            start = error_str.find("{")
+            end = error_str.rfind("}") + 1
+            if start >= 0 and end > start:
+                json_str = error_str[start:end]
+                details["extracted_json"] = json.loads(json_str)
+        except:
+            pass
+    
+    return details
+
+
+# ============== IMAGE PREPROCESSING ==============
+
+def prepare_face_image_for_gemini(image_bytes: bytes) -> bytes:
+    """
+    Предобработка фото перед отправкой в Gemini (улучшенная версия):
+    - Приведение к RGB
+    - Smart upscale (если меньше 1024px) ДО padding/crop
+    - Padding до квадрата вместо агрессивного crop
+    - Downscale если больше 2048px
+    - Сохранение в JPEG с качеством 95
+    
+    Args:
+        image_bytes: Исходное изображение в байтах
+        
+    Returns:
+        bytes: Обработанное изображение в формате JPEG
+    """
+    try:
+        # Валидация и открытие изображения
+        img = validate_input_image(image_bytes)
+        
+        original_width, original_height = img.size
+        logger.info(f"Image preprocessing started: {original_width}x{original_height}")
+        
+        # Мягкая проверка минимального размера (только против совсем микроскопических)
+        min_side = min(original_width, original_height)
+        if min_side < MIN_SIDE:
+            raise AIImagesBadInputError(
+                f"Фото слишком маленькое ({original_width}x{original_height}). "
+                f"Загрузите более крупное фото."
+            )
+        
+        # ШАГ 1: Smart upscale до 1024px (тихо, без ошибок)
+        # Принимаем любые фото 256+, но апскейлим до 1024 для качества
+        target_min_size = 1024
+        if min_side < target_min_size:
+            scale_factor = target_min_size / min_side
+            new_width = int(original_width * scale_factor)
+            new_height = int(original_height * scale_factor)
+            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+            logger.info(f"Image upscaled: {original_width}x{original_height} -> {new_width}x{new_height}")
+        
+        # ШАГ 2: Padding до квадрата (вместо crop)
+        width, height = img.size
+        if width != height:
+            max_side = max(width, height)
+            square_img = Image.new('RGB', (max_side, max_side), (0, 0, 0))
+            paste_x = (max_side - width) // 2
+            paste_y = (max_side - height) // 2
+            square_img.paste(img, (paste_x, paste_y))
+            img = square_img
+            logger.info(f"Image padded to square: {width}x{height} -> {max_side}x{max_side}")
+        
+        # ШАГ 3: Downscale если больше 1024px
+        max_size = 1024
+        if img.size[0] > max_size:
+            img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+            logger.info(f"Image downscaled to max size: {max_size}x{max_size}")
+        
+        # ШАГ 4: Сохранение в JPEG с высоким качеством
+        output = io.BytesIO()
+        img.save(output, format='JPEG', quality=95, optimize=True)
+        output.seek(0)
+        result_bytes = output.getvalue()
+        
+        # Финальное логирование
+        logger.info(
+            f"Image preprocessing completed: {original_width}x{original_height} -> {img.size[0]}x{img.size[1]}, "
+            f"file_size={len(result_bytes)} bytes"
+        )
+        
+        return result_bytes
+        
+    except AIImagesBadInputError:
+        # Пробрасываем ошибки валидации наверх
+        raise
+    except Exception as e:
+        # НЕ используем оригинал как fallback - это опасно
+        logger.error(f"Failed to preprocess image: {e}", exc_info=True)
+        raise AIImagesError(
+            "Внутренняя ошибка обработки изображения. Попробуйте другое фото.",
+            error_code="internal_error"
+        ) from e
+
+
+# ============== PROMPT BUILDERS ==============
+
+# Шаблоны стилей для точной генерации
+STYLE_TEMPLATES = {
+    "side_part_clean": {
+        "en": "neat medium-length side part haircut, short faded sides, clean contour around ears, hair not covering the eyes, professional barbershop style",
+    },
+    "side_part_modern": {
+        "en": "modern side part with textured top, mid fade on sides, soft fringe, hair above eyebrows, contemporary barbershop cut",
+    },
+    "textured_crop_high_fade": {
+        "en": "short textured crop, high skin fade, soft fringe, no heavy curls, hair above eyebrows, clean barbershop finish",
+    },
+    "textured_crop_mid_fade": {
+        "en": "textured crop with mid fade, medium length on top, natural texture, hair above eyebrows, barbershop style",
+    },
+    "textured_crop_low_fade": {
+        "en": "textured crop with low fade, longer on top, soft texture, hair above eyebrows, classic barbershop cut",
+    },
+    "messy_medium": {
+        "en": "medium-length messy textured haircut, natural movement, no heavy volume, hair not covering eyes, casual barbershop style",
+    },
+    "curly_volume": {
+        "en": "medium-length curly hair with natural volume, defined curls (not afro-like), hair above eyebrows, barbershop styling",
+    },
+    "very_short_buzz": {
+        "en": "very short buzz cut, uniform length, clean barbershop finish, no fade needed",
+    },
+    "crew_cut": {
+        "en": "short crew cut, slightly longer on top, short faded sides, clean barbershop style",
+    },
+    "fade": {
+        "en": "short fade haircut, clean fade transition, short on top, professional barbershop finish",
+    },
+    "crop": {
+        "en": "short textured crop, natural texture, short faded sides, hair above eyebrows, barbershop style",
+    },
+    "pompadour": {
+        "en": "pompadour hairstyle, volume pushed back, short faded sides, hair above forehead, classic barbershop style",
+    },
+    "quiff": {
+        "en": "quiff hairstyle, volume forward and up, short faded sides, hair above eyebrows, modern barbershop cut",
+    },
+    "undercut": {
+        "en": "undercut haircut, short sides and back, longer on top, clean disconnect, hair above eyebrows, barbershop style",
+    },
+    "curly": {
+        "en": "curly hair with natural volume, defined curls (not extreme afro), medium length, hair above eyebrows, barbershop styling",
+    },
+    "slick": {
+        "en": "slicked back hair, smooth finish, short faded sides, hair pushed back, classic barbershop style",
+    },
+    "buzz": {
+        "en": "buzz cut, very short uniform length, clean barbershop finish",
+    },
+    "fringe": {
+        "en": "fringe hairstyle, hair forward, short faded sides, hair above eyebrows, modern barbershop cut",
+    },
+    "messy": {
+        "en": "messy textured style, natural movement, medium length, short faded sides, hair above eyebrows, casual barbershop style",
+    },
+}
+
+# Оптимизированный промпт для single режима (компактный, без повторений)
+BASE_SINGLE_PHOTO_PROMPT = """Professional barber photo editor: Apply requested hairstyle to this person's photo.
+
+REQUIREMENTS:
+- PRESERVE: Face, features, expression, skin tone, body, clothes, background
+- CHANGE: Hairstyle must be DRAMATICALLY different (length, volume, shape, texture, fade)
+- VISIBILITY: Transformation must be OBVIOUS at first glance
+- If similar style requested → still change volume/shape/texture significantly
+
+REQUESTED STYLE:
+[This section will be filled with specific style description]
+
+OUTPUT: Single edited photo with dramatically different hairstyle, unchanged face."""
+
+# Оптимизированный промпт для REFERENCE режима (компактный, без повторений)
+BASE_REFERENCE_PROMPT = """Professional barber photo editor: Transfer hairstyle from REFERENCE PHOTO to CLIENT PHOTO.
+
+TWO PHOTOS:
+1. CLIENT PHOTO: Person getting haircut (PRESERVE face, features, skin tone, identity)
+2. REFERENCE PHOTO: Hairstyle to copy (COPY ONLY hairstyle, NOT person's face)
+
+TASK: Apply reference hairstyle to client. Result must look like fresh barbershop work.
+
+REQUIREMENTS:
+- PRESERVE: Client's face, features, expression, skin tone, body, clothes, background
+- TRANSFER: Match reference's length, shape, texture, volume, fade, fringe/styling EXACTLY
+- VISIBILITY: Transformation must be OBVIOUS at first glance
+- If similar → still change volume/shape/texture to match reference precisely
+
+OUTPUT: Client photo with reference hairstyle, unchanged client face.
+"""
+
+# Улучшенный промпт для DUAL-VIEW (усиленные требования к трансформации)
+# Используем именованные плейсхолдеры для безопасности и читаемости
+# Оптимизированный промпт для DUAL-VIEW (компактный, без повторений)
+# Используем именованные плейсхолдеры для безопасности и читаемости
+BASE_DUAL_VIEW_PROMPT = """Professional barber editor: Apply hairstyle to {view_name} view.
+
+DUAL-VIEW CONTEXT:
+- TWO photos of SAME person: front + profile
+- Editing: {view_name} view
+- Other photo: {other_view_name} view (use for consistency)
+
+REQUIREMENTS:
+- PRESERVE: Face, features, expression, skin tone, body, clothes, background
+- CHANGE: Hairstyle DRAMATICALLY different (length, volume, shape, texture, fade)
+- VISIBILITY: Transformation must be OBVIOUS at first glance
+- CONSISTENCY: Same hairstyle in both {view_name} and {other_view_name} views
+
+REQUESTED STYLE:
+[This section will be filled with specific style description]
+
+OUTPUT: {view_name} view with dramatically different hairstyle, unchanged face, consistent with {other_view_name} view."""
+
+
+# ============== LENGTH TREND DETECTION ==============
+
+def detect_length_trend(user_text: Optional[str]) -> Literal["shorter", "longer", "auto"]:
+    """
+    Определяет, хочет ли пользователь КОРОЧЕ или ДЛИННЕЕ волосы,
+    на основе русского барберского текста.
+    
+    Args:
+        user_text: Текстовое описание от пользователя (может быть на русском)
+    
+    Returns:
+        "shorter" | "longer" | "auto"
+    """
+    if not user_text:
+        return "auto"
+    
+    text_lower = user_text.lower()
+    
+    # Ключевые слова/фразы для "короче"
+    shorter_keywords = [
+        "короче", "сделай короче", "под ноль", "под машинку", "сбрить",
+        "фейд", "fade", "skin fade", "buzz", "buzzcut", "бритый",
+        "лысый", "налысо", "коротко", "очень короткий", "короткую",
+        "короткий", "выбрить", "подбрить"
+    ]
+    
+    # Малые длины в мм (указание на короткую стрижку)
+    short_lengths = ["0 мм", "1 мм", "2 мм", "3 мм", "4 мм", "5 мм", "6 мм"]
+    
+    # Ключевые слова/фразы для "длиннее"
+    longer_keywords = [
+        "длиннее", "отрастить", "оставить длину", "как можно длиннее",
+        "добавить длину", "больше объёма", "больше объема",
+        "удлинённая", "удлиненная", "удлинённый", "удлиненный",
+        "длинную", "длинный", "длинные волосы", "побольше длина"
+    ]
+    
+    # Проверяем "короче"
+    for keyword in shorter_keywords:
+        if keyword in text_lower:
+            logger.info(f"detect_length_trend: found 'shorter' keyword: {keyword}")
+            return "shorter"
+    
+    for length in short_lengths:
+        if length in text_lower:
+            logger.info(f"detect_length_trend: found short length: {length}")
+            return "shorter"
+    
+    # Проверяем "длиннее"
+    for keyword in longer_keywords:
+        if keyword in text_lower:
+            logger.info(f"detect_length_trend: found 'longer' keyword: {keyword}")
+            return "longer"
+    
+    logger.info("detect_length_trend: no explicit direction detected, returning 'auto'")
+    return "auto"
+
+
+def get_length_trend_hint(length_trend: Literal["shorter", "longer", "auto"]) -> str:
+    """
+    Возвращает дополнительный блок инструкций для промпта
+    в зависимости от направления изменения длины.
+    
+    Args:
+        length_trend: Направление изменения длины
+    
+    Returns:
+        str: Дополнительный текст для промпта
+    """
+    if length_trend == "shorter":
+        return """
+
+CRITICAL INSTRUCTION – SHORTER HAIRCUT:
+The client explicitly asks for a SHORTER haircut than in the original photo.
+- Make the difference in length DRAMATICALLY visible (cut significantly shorter)
+- Reduce hair length on the sides and/or top SUBSTANTIALLY
+- The result must look CLEARLY shorter even at first glance
+- If the original is already short, make it even shorter (e.g., buzzcut, skin fade)
+- Keep the haircut realistic but make the length change OBVIOUS
+"""
+    
+    if length_trend == "longer":
+        return """
+
+CRITICAL INSTRUCTION – LONGER HAIRCUT:
+The client explicitly asks for LONGER hair than in the original photo.
+- Make the hair NOTICEABLY longer and more voluminous than in the original
+- Add SIGNIFICANT length, especially in the areas mentioned by the user (top, fringe, etc.)
+- The result must look CLEARLY longer even at first glance
+- Increase volume and length SUBSTANTIALLY
+- Keep the haircut realistic but make the length change OBVIOUS
+"""
+    
+    return """
+    
+TRANSFORMATION REMINDER:
+Even if no explicit length direction is specified, make the hairstyle transformation DRAMATICALLY visible.
+Change volume, shape, texture, or styling direction to ensure the result looks SUBSTANTIALLY different from the original.
+"""
+
+
+def get_style_template(style_id: Optional[str]) -> Optional[str]:
+    """
+    Получает шаблон стиля по ID из STYLE_TEMPLATES.
+    
+    Args:
+        style_id: ID стиля (например, "fade", "crop", "textured_crop_high_fade")
+    
+    Returns:
+        Английское описание стиля или None, если шаблон не найден
+    """
+    if not style_id:
+        return None
+    
+    # Прямое совпадение
+    if style_id in STYLE_TEMPLATES:
+        return STYLE_TEMPLATES[style_id]["en"]
+    
+    # Попытка найти по частичному совпадению
+    style_id_lower = style_id.lower()
+    for key, template in STYLE_TEMPLATES.items():
+        if key.lower() in style_id_lower or style_id_lower in key.lower():
+            return template["en"]
+    
+    return None
+
+
+def build_single_photo_prompt(
+    style_description: Optional[str] = None,
+    Args:
+        style_description: Описание пресетного стиля на английском (из styles.json)
+        custom_description: Кастомное описание от пользователя (может быть на русском)
+        style_id: ID стиля для поиска в STYLE_TEMPLATES
+        length_trend: Направление изменения длины ("shorter", "longer", "auto")
+        hair_type: Тип волос из справочника (опционально)
+        face_shape: Форма лица из справочника (опционально)
+    
+    Returns:
+        str: Полный промпт для Gemini
+    """
+    # ВСЕГДА начинаем с базовых правил
+    prompt = BASE_HAIRSTYLE_RULES.strip() + "\n\n" + BASE_SINGLE_PHOTO_PROMPT
+    
+    # Пытаемся использовать шаблон стиля
+    style_template = None
+    if style_id:
+        style_template = get_style_template(style_id)
+    
+    # Формируем блок "HAIRCUT DESCRIPTION"
+    hairstyle_parts = []
+    
+    # Приоритет: шаблон \u003e style_description \u003e custom_description
+    if style_template:
+        hairstyle_parts.append(f"Requested haircut style: {style_template}")
+        logger.debug(f"Using style template for {style_id}: {style_template[:50]}...")
+    elif style_description:
+        hairstyle_parts.append(f"Base style: {style_description}")
+    
+    if custom_description:
+        hairstyle_parts.append(f"User description: {custom_description}")
+    
+    # Добавляем контекст о типе волос, если есть
+    context_parts = []
+    if hair_type:
+        hair_type_hint = {
+            "straight": "client has straight hair - keep it straight, do not add curls",
+            "wavy": "client has wavy hair - keep natural waves, do not convert to tight curls",
+            "curly": "client has curly hair - maintain natural curls, not extreme afro volume",
+            "coily": "client has coily hair - maintain natural coil texture",
+            "afro": "client has afro hair texture - maintain natural afro volume",
+        }.get(hair_type.lower())
+        if hair_type_hint:
+            context_parts.append(hair_type_hint)
+    
+    # Заменяем плейсхолдер REQUESTED STYLE в промпте
+    if hairstyle_parts:
+        hairstyle_text = "\n".join(hairstyle_parts)
+        if custom_description and not style_template:
+            hairstyle_text += "\n\nIf the original description is in Russian, first mentally translate it to English barber terms and then follow it exactly."
+        prompt = prompt.replace("[This section will be filled with specific style description]", hairstyle_text)
+    else:
+        # Если нет описания стиля, убираем плейсхолдер
+        prompt = prompt.replace("\nREQUESTED STYLE:\n[This section will be filled with specific style description]", "")
+    
+    if context_parts:
+        prompt += "\n\nHAIR TYPE CONTEXT:\n"
+        prompt += "\n".join(context_parts)
+    
+    # Добавляем специальные инструкции для shorter/longer, если нужно
+    if length_trend != "auto":
+        prompt += "\n\nLENGTH DIRECTION HINT:\n"
+        prompt += get_length_trend_hint(length_trend)
+    
+    return prompt
+
+
+def build_dual_view_prompt(
+    style_description: Optional[str] = None,
+    custom_description: Optional[str] = None,
+    style_id: Optional[str] = None,
+    length_trend: Literal["shorter", "longer", "auto"] = "auto",
+    hair_type: Optional[str] = None,
+    face_shape: Optional[str] = None,
+    is_front: bool = True,
+) -> str:
+    """
+    Создаёт промпт для генерации причёски по ДВУМ ракурсам (фронт + профиль).
+    Используется для dual-view режима.
+    Отдельный промпт для максимальной консистентности между ракурсами.
+    
+    Args:
+        style_description: Описание пресетного стиля на английском (из styles.json)
+        custom_description: Кастомное описание от пользователя (может быть на русском)
+        style_id: ID стиля для поиска в STYLE_TEMPLATES
+        length_trend: Направление изменения длины ("shorter", "longer", "auto")
+        hair_type: Тип волос из справочника (опционально)
+        face_shape: Форма лица из справочника (опционально)
+        is_front: True для фронтального вида, False для профиля
+    
+    Returns:
+        str: Полный промпт для Gemini
+    """
+    view_name = "front" if is_front else "profile"
+    other_view_name = "profile" if is_front else "front"
+    
+    # ВСЕГДА начинаем с базовых правил, затем добавляем dual-specific промпт
+    prompt = BASE_HAIRSTYLE_RULES.strip() + "\n\n" + BASE_DUAL_VIEW_PROMPT.format(
+        view_name=view_name,
+        other_view_name=other_view_name
+    )
+    
+    # Пытаемся использовать шаблон стиля
+    style_template = None
+    if style_id:
+        style_template = get_style_template(style_id)
+    
+    # Формируем блок "REQUESTED STYLE"
+    hairstyle_parts = []
+    
+    # Приоритет: шаблон > style_description > custom_description
+    if style_template:
+        hairstyle_parts.append(f"Requested haircut style: {style_template}")
+        logger.debug(f"Using style template for {style_id}: {style_template[:50]}...")
+    elif style_description:
+        hairstyle_parts.append(f"Base style: {style_description}")
+    
+    if custom_description:
+        hairstyle_parts.append(f"User description: {custom_description}")
+    
+    # Добавляем контекст о типе волос, если есть
+    context_parts = []
+    if hair_type:
+        hair_type_hint = {
+            "straight": "client has straight hair - keep it straight, do not add curls",
+            "wavy": "client has wavy hair - keep natural waves, do not convert to tight curls",
+            "curly": "client has curly hair - maintain natural curls, not extreme afro volume",
+            "coily": "client has coily hair - maintain natural coil texture",
+            "afro": "client has afro hair texture - maintain natural afro volume",
+        }.get(hair_type.lower())
+        if hair_type_hint:
+            context_parts.append(hair_type_hint)
+    
+    # Заменяем плейсхолдер REQUESTED STYLE в промпте
+    if hairstyle_parts:
+        hairstyle_text = "\n".join(hairstyle_parts)
+        if custom_description and not style_template:
+            hairstyle_text += "\n\nIf the original description is in Russian, first mentally translate it to English barber terms and then follow it exactly."
+        # Добавляем усиление для custom описаний
+        if custom_description:
+            hairstyle_text += "\n\nIMPORTANT: The user's description is the PRIMARY source of instructions. Follow it EXACTLY and make the changes DRAMATICALLY visible. If the requested style is similar to the original, still make significant changes to volume, shape, or texture to ensure the transformation is obvious."
+        prompt = prompt.replace("[This section will be filled with specific style description]", hairstyle_text)
+    else:
+        # Если нет описания стиля, убираем плейсхолдер
+        prompt = prompt.replace("\nREQUESTED STYLE:\n[This section will be filled with specific style description]", "")
+    
+    if context_parts:
+        prompt += "\n\nHAIR TYPE CONTEXT:\n"
+        prompt += "\n".join(context_parts)
+    
+    # Добавляем инструкции для shorter/longer только если явно указано
+    if length_trend != "auto":
+        prompt += get_length_trend_hint(length_trend)
+    
+    return prompt
+
+
+def build_reference_prompt(
+    extra_description: Optional[str] = None,
+    length_trend: Literal["shorter", "longer", "auto"] = "auto",
+) -> str:
+    """
+    Создаёт промпт для генерации причёски по ДВУМ фото (client + reference).
+    Используется для reference режима.
+    
+    Args:
+        extra_description: Дополнительное текстовое описание от пользователя (опционально)
+        length_trend: Направление изменения длины ("shorter", "longer", "auto")
+    
+    Returns:
+        str: Полный промпт для Gemini
+    """
+    # ВСЕГДА начинаем с базовых правил, затем добавляем reference-specific промпт
+    prompt = BASE_HAIRSTYLE_RULES.strip() + "\n\n" + BASE_REFERENCE_PROMPT
+    
+    if extra_description:
+        prompt += f"\n\nUSER DESCRIPTION: {extra_description}"
+        prompt += "\n(If Russian, translate to English barber terms and follow exactly.)"
+    
+    # Добавляем инструкции для shorter/longer только если явно указано
+    if length_trend != "auto":
+        prompt += get_length_trend_hint(length_trend)
+    
+    return prompt
+
+
+RETRY_PROMPT_SUFFIX = """
+RETRY: Previous attempt failed. MUST return photorealistic image.
+- Keep client's face, identity, skin tone, clothes, background
+- STRONGLY modify hairstyle per reference (allow radical changes: bald→hair, long→short)
+- Return single edited image, no text
+"""
+
+
+RETRY_SINGLE_PROMPT_SUFFIX = """
+RETRY: Previous attempt failed. MUST return photorealistic edited image.
+- Keep face, identity, skin tone, clothes, background identical
+- STRONGLY modify hairstyle per requested style (allow radical changes)
+- Return single edited image, no text
+"""
+
+
+RETRY_REFERENCE_PROMPT_SUFFIX = """
+RETRY: Previous attempt failed. MUST return photorealistic image.
+- Keep CLIENT'S face, identity, skin tone from first image
+- Apply hairstyle from REFERENCE image (second image) to client
+- Allow radical hairstyle changes (length, style, color)
+- Preserve client's clothes and background
+- Return single edited image, no text, no collages
+"""
+
+
+class AIImagesService:
+    """
+    Сервис, который общается с Gemini для генерации/редактирования причёсок.
+    """
+
+    def __init__(self) -> None:
+        self._client: Optional[genai.Client] = None
+
+        if config.GOOGLE_API_KEY:
+            try:
+                self._client = genai.Client(api_key=config.GOOGLE_API_KEY)
+                logger.info("AIImagesService: Gemini client initialized")
+            except Exception as e:
+                logger.error(f"AIImagesService: client initialization error: {e}")
+                self._client = None
+        else:
+            logger.warning(
+                "AIImagesService: GOOGLE_API_KEY не задан – сервис работать не будет"
+            )
+
+        # Модель берём из конфига, по умолчанию – gemini-3-pro-image-preview
+        self._model: str = config.IMAGES_MODEL or "gemini-3-pro-image-preview"
+        logger.info(f"AIImagesService: using model {self._model}")
+
+    async def generate_hairstyle_single(
+        self,
+        image_bytes: bytes,
+        style_description: Optional[str] = None,
+        custom_description: Optional[str] = None,
+        style_id: Optional[str] = None,
+        hair_type: Optional[str] = None,
+        face_shape: Optional[str] = None,
+    ) -> bytes:
+        """
+        Генерирует причёску по ОДНОМУ фото (preset или custom режимы).
+        
+        Args:
+            image_bytes: Фото клиента
+            style_description: Описание пресетного стиля (из styles.json)
+            custom_description: Кастомное описание от пользователя
+            style_id: ID стиля для использования шаблона (опционально)
+            hair_type: Тип волос из справочника (опционально)
+            face_shape: Форма лица из справочника (опционально)
+        
+        Returns:
+            bytes: Изображение с новой причёской
+        
+        Note:
+            Должен быть указан хотя бы один из: style_description или custom_description
+        """
+        if not self._client:
+            raise AIImagesError("Google API key не настроен", error_code="internal_error")
+
+        if not style_description and not custom_description:
+            raise AIImagesError("Необходимо указать style_description или custom_description", error_code="internal_error")
+
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            None,
+            self._generate_hairstyle_single_sync,
+            image_bytes,
+            style_description,
+            custom_description,
+            style_id,
+            hair_type,
+            face_shape,
+        )
+    
+    async def generate_hairstyle_dual_view(
+        self,
+        front_bytes: bytes,
+        profile_bytes: bytes,
+        style_description: Optional[str],
+        custom_description: Optional[str],
+        style_id: Optional[str],
+        hair_type: Optional[str],
+        face_shape: Optional[str],
+        is_front: bool,
+    ) -> bytes:
+        """
+        Синхронная генерация для dual-view с передачей обоих фото для consistency.
+        """
+        text_for_detection = custom_description or style_description or ""
+        length_trend = detect_length_trend(text_for_detection)
+
+        # Используем отдельный промпт для dual-view
+        base_prompt = build_dual_view_prompt(
+            style_description=style_description,
+            custom_description=custom_description,
+            style_id=style_id,
+            length_trend=length_trend,
+            hair_type=hair_type,
+            face_shape=face_shape,
+            is_front=is_front,
+        )
+
+        if style_description and custom_description:
+            mode = "preset+custom"
+        elif style_description:
+            mode = "preset"
+        else:
+            mode = "custom"
+
+        logger.info(
+            "AIImagesService: генерация dual view %s (mode: %s, length_trend: %s, model: %s)",
+            "front" if is_front else "profile",
+            mode,
+            length_trend,
+            self._model,
+        )
+
+        # Предобработка изображений перед отправкой в Gemini
+        prepared_primary = prepare_face_image_for_gemini(primary_image_bytes)
+        prepared_reference = prepare_face_image_for_gemini(reference_image_bytes)
+        
+        mime_type_primary = "image/jpeg"  # После предобработки всегда JPEG
+        mime_type_ref = "image/jpeg"
+        
+        # Логируем MD5 хэши для диагностики
+        primary_hash = _compute_md5_hash(prepared_primary)
+        reference_hash = _compute_md5_hash(prepared_reference)
+        logger.info(f"Dual view input hashes: primary={primary_hash[:16]}..., reference={reference_hash[:16]}...")
+
+        def extract_image_and_reason(resp_obj):
+            img_result: Optional[bytes] = None
+            finish_reason_other = False
+
+            candidates = getattr(resp_obj, "candidates", None)
+            if candidates:
+                for cand in candidates:
+                    finish_reason = getattr(cand, "finish_reason", None)
+                    if finish_reason == "OTHER":
+                        finish_reason_other = True
+                    if finish_reason and finish_reason not in ["STOP", None, 0, "OTHER"]:
+                        logger.warning(
+                            "AIImagesService: candidate получил finish_reason=%s",
+                            finish_reason,
+                        )
+
+                    safety_ratings = getattr(cand, "safety_ratings", None)
+                    if safety_ratings:
+                        for rating in safety_ratings:
+                            if hasattr(rating, "blocked") and rating.blocked:
+                                logger.warning(
+                                    "AIImagesService: заблокировано safety: %s",
+                                    rating,
+                                )
+                                raise AIImagesError(
+                                    "Изображение заблокировано системой безопасности. "
+                                    "Попробуйте другой стиль или фото.",
+                                    error_code="bad_photo"
+                                )
+
+                    content = getattr(cand, "content", None)
+                    if not content:
+                        continue
+                    parts = getattr(content, "parts", None) or []
+                    for part in parts:
+                        inline = getattr(part, "inline_data", None)
+                        if inline and getattr(inline, "data", None):
+                            data = inline.data
+                            # Проверяем, является ли data строкой (base64) или байтами
+                            if isinstance(data, str):
+                                # Декодируем base64 строку в байты
+                                import base64
+                                try:
+                                    img_result = base64.b64decode(data)
+                                    logger.debug("Decoded base64 image data from Gemini response")
+                                except Exception as e:
+                                    logger.warning(f"Failed to decode base64 image data: {e}")
+                                    continue
+                            elif isinstance(data, bytes):
+                                img_result = data
+                            else:
+                                logger.warning(f"Unexpected image data type: {type(data)}")
+                                continue
+                            break
+                    if img_result:
+                        break
+
+            if not img_result:
+                parts_resp = getattr(resp_obj, "parts", None)
+                if parts_resp:
+                    for part in parts_resp:
+                        inline = getattr(part, "inline_data", None)
+                        if inline and getattr(inline, "data", None):
+                            data = inline.data
+                            # Проверяем, является ли data строкой (base64) или байтами
+                            if isinstance(data, str):
+                                # Декодируем base64 строку в байты
+                                import base64
+                                try:
+                                    img_result = base64.b64decode(data)
+                                    logger.debug("Decoded base64 image data from Gemini response (fallback)")
+                                except Exception as e:
+                                    logger.warning(f"Failed to decode base64 image data (fallback): {e}")
+                                    continue
+                            elif isinstance(data, bytes):
+                                img_result = data
+                            else:
+                                logger.warning(f"Unexpected image data type (fallback): {type(data)}")
+                                continue
+                            break
+
+            return img_result, finish_reason_other
+
+        for attempt in range(2):
+            logger.info(
+                "AIImagesService: dual %s attempt %d (mode=%s, length_trend=%s)",
+                "front" if is_front else "profile",
+                attempt + 1,
+                mode,
+                length_trend,
+            )
+            current_prompt = base_prompt if attempt == 0 else f"{base_prompt}\n{RETRY_SINGLE_PROMPT_SUFFIX}"
+            if attempt == 1:
+                logger.warning(
+                    "AIImagesService: retry attempt #%d for dual %s (mode=%s, length_trend=%s)",
+                    attempt + 1,
+                    "front" if is_front else "profile",
+                    mode,
+                    length_trend,
+                )
+
+            # Передаём оба фото для consistency
+            # ВАЖНО: Порядок TEXT → IMAGE(s) для Gemini multimodal моделей
+            contents = [
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_text(text=current_prompt),
+                        types.Part.from_bytes(
+                            data=prepared_primary,
+                            mime_type=mime_type_primary,
+                        ),
+                        types.Part.from_bytes(
+                            data=prepared_reference,
+                            mime_type=mime_type_ref,
+                        ),
+                    ],
+                )
+            ]
+
+            config_obj = types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+                temperature=0.7,  # Optimal for significant but natural hairstyle changes
+            )
+            
+            # Логируем детали запроса для диагностики
+            primary_pil = Image.open(io.BytesIO(prepared_primary))
+            reference_pil = Image.open(io.BytesIO(prepared_reference))
+            _log_gemini_request_details(
+                mode=mode,
+                view_type="front" if is_front else "profile",
+                image_size=primary_pil.size,  # Размер основного изображения
+                mime_type=mime_type_primary,
+                prompt_length=len(current_prompt),
+                contents_structure=contents,
+                config_obj=config_obj,
+            )
+            logger.debug(
+                f"Dual view image sizes: primary={primary_pil.size}, reference={reference_pil.size}"
+            )
+
+            try:
+                resp = self._client.models.generate_content(
+                    model=self._model,
+                    contents=contents,
+                    config=config_obj,
+                )
+            except Exception as e:
+                # Извлекаем детали ошибки
+                error_details = _extract_gemini_error_details(e)
+                error_msg = str(e)
+                
+                # Логируем детали ошибки отдельно для front/profile
+                view_name = "front" if is_front else "profile"
+                logger.warning(
+                    f"AIImagesService: Gemini API error (mode={mode}, {view_name}): "
+                    f"type={error_details['error_type']}, "
+                    f"message={error_details['error_message'][:200]}, "
+                    f"primary_size={primary_pil.size}, reference_size={reference_pil.size}, "
+                    f"mime={mime_type_primary}, prompt_len={len(current_prompt)}"
+                )
+                
+                # Логируем полные детали на уровне DEBUG
+                logger.debug(f"Gemini error full details ({view_name}): {error_details}")
+                
+                # Обработка различных типов ошибок Google API
+                if "400" in error_msg or "Bad Request" in error_msg:
+                    # Проверяем на региональные ограничения
+                    if "FAILED_PRECONDITION" in error_msg or "location" in error_msg.lower():
+                        logger.error(f"Gemini API regional restriction ({view_name}): {error_msg[:500]}")
+                        raise AIImagesError(
+                            "Сервис Gemini 3 Pro Image недоступен в вашем регионе. "
+                            "Свяжитесь с администратором для настройки альтернативного решения.",
+                            error_code="service_unavailable"
+                        )
+                    # НЕ сводим все 400 к одной причине - логируем реальную причину
+                    detailed_message = error_details.get('response_text') or error_details.get('error_message', 'Unknown 400 error')
+                    logger.warning(f"Gemini API 400 Bad Request ({view_name}): {detailed_message[:500]}")
+                    raise AIImagesError("Не удалось обработать фото. Попробуйте другое или другой стиль.", error_code="bad_photo")
+                elif "403" in error_msg or "Forbidden" in error_msg:
+                    logger.warning("AIImagesService: Gemini API 403 - safety restrictions")
+                    raise AIImagesError("Не удалось обработать фото (ограничения безопасности). Попробуйте другой стиль или фото.", error_code="bad_photo")
+                elif "429" in error_msg or "rate limit" in error_msg.lower():
+                    # Rate limit - ретраим с задержкой
+                    if attempt < 1:
+                        wait_time = 3 * (attempt + 1)
+                        logger.warning(f"AIImagesService: Gemini API 429 - retrying in {wait_time}s (attempt {attempt + 1}/2)")
+                        time.sleep(wait_time)
+                        continue
+                    raise AIImagesError("Превышен лимит запросов. Пожалуйста, подождите немного и попробуйте снова.", error_code="limit_exceeded")
+                elif "500" in error_msg or "Internal Server Error" in error_msg or "503" in error_msg or "UNAVAILABLE" in error_msg:
+                    # Временные ошибки сервера - ретраим
+                    if attempt < 1:
+                        wait_time = 2 * (attempt + 1)
+                        logger.warning(f"AIImagesService: Gemini API temporary error - retrying in {wait_time}s (attempt {attempt + 1}/2): {error_msg}")
+                        time.sleep(wait_time)
+                        continue
+                    raise RuntimeError("Сервис генерации изображения временно недоступен. Попробуйте позже.")
+                else:
+                    # Проверяем на сетевые ошибки (getaddrinfo, connection и т.д.)
+                    if any(keyword in error_msg.lower() for keyword in ["getaddrinfo", "connection", "timeout", "network"]):
+                        if attempt < 1:
+                            wait_time = 2 * (attempt + 1)
+                            logger.warning(f"AIImagesService: Network error - retrying in {wait_time}s (attempt {attempt + 1}/2): {error_msg}")
+                            time.sleep(wait_time)
+                            continue
+                        raise RuntimeError("Сервис генерации изображения временно недоступен. Проверьте подключение к интернету.")
+                    # Для всех прочих ошибок логируем полные детали
+                    view_name = "front" if is_front else "profile"
+                    logger.error(
+                        f"AIImagesService: ошибка запроса Gemini (dual {view_name}): {error_details['error_repr']}, "
+                        f"type={error_details['error_type']}"
+                    )
+                    raise AIImagesError(f"Ошибка при генерации изображения: {error_msg}", error_code="service_unavailable")
+
+            if hasattr(resp, "prompt_feedback") and resp.prompt_feedback:
+                block_reason = getattr(resp.prompt_feedback, "block_reason", None)
+                if block_reason:
+                    logger.warning(
+                        "AIImagesService: заблокировано prompt_feedback: %s", block_reason
+                    )
+                    raise AIImagesError(
+                        "Запрос был заблокирован. "
+                        "Попробуйте другой стиль или фото.",
+                        error_code="bad_photo"
+                    )
+
+            try:
+                img_bytes, finish_reason_other = extract_image_and_reason(resp)
+            except AIImagesError:
+                raise
+            except Exception as e:
+                logger.exception("AIImagesService: ошибка извлечения ответа Gemini: %s", e)
+                raise AIImagesError(f"Ошибка извлечения ответа Gemini: {e}", error_code="internal_error") from e
+
+            if img_bytes:
+                result_hash = _compute_md5_hash(img_bytes)
+                changed_from_input = result_hash != primary_hash
+                
+                # Проверяем, не слишком ли похож результат на оригинал
+                is_too_similar = False
+                similarity_value = 0.0
+                if changed_from_input:  # Только если хэши разные (изображение изменилось)
+                    similarity_value = _check_image_similarity(prepared_primary, img_bytes, threshold=SIMILARITY_THRESHOLD)
+                    
+                    # Применяем новую логику с константами
+                    if DISABLE_SIMILARITY_FILTER:
+                        is_too_similar = False
+                    else:
+                        is_too_similar = SIMILARITY_THRESHOLD is not None and similarity_value >= SIMILARITY_THRESHOLD
+                
+                logger.info(
+                    "AIImagesService: получено изображение (%d байт), hash=%s..., "
+                    "changed_from_input=%s, similarity=%.4f, threshold=%s, disabled=%s, too_similar=%s",
+                    len(img_bytes),
+                    result_hash[:16],
+                    changed_from_input,
+                    similarity_value,
+                    SIMILARITY_THRESHOLD if SIMILARITY_THRESHOLD is not None else "None",
+                    DISABLE_SIMILARITY_FILTER,
+                    is_too_similar
+                )
+                
+                # Если результат слишком похож и это не последняя попытка - делаем повтор с более жёстким промптом
+                if is_too_similar and attempt < 1:
+                    logger.warning(
+                        "AIImagesService: результат слишком похож на оригинал (similarity %.4f >= %.4f), "
+                        "retrying with stronger prompt (attempt %d/2)",
+                        similarity_value,
+                        SIMILARITY_THRESHOLD,
+                        attempt + 2
+                    )
+                    # Добавляем усиленный суффикс к промпту
+                    current_prompt = base_prompt + "\n\n" + RETRY_SINGLE_PROMPT_SUFFIX
+                    current_prompt += "\n\nCRITICAL: The previous attempt changed the hairstyle too subtly. This time, make a MUCH MORE DRAMATIC and CLEARLY VISIBLE transformation of the haircut. Change length, volume, shape, or texture SUBSTANTIALLY. The result must look OBVIOUSLY different from the input, while still preserving the face and skin completely."
+                    continue
+                
+                return img_bytes
+
+            if finish_reason_other and attempt == 0:
+                logger.warning(
+                    "AIImagesService: finish_reason=OTHER with empty image (mode=%s) -> retry",
+                    mode,
+                )
+                continue
+
+            logger.warning(
+                "AIImagesService: не удалось получить изображение (attempt %d, mode=%s)",
+                attempt + 1,
+                mode,
+            )
+
+        raise AIImagesError(
+            "Не удалось сгенерировать изображение после 2 попыток. "
+            "Попробуйте другой стиль или фото.",
+            error_code="bad_photo"
+        )
+    
+    # Backward compatibility: старое имя метода
+    async def edit_hair_style(
+        self,
+        image_bytes: bytes,
+        style_prompt: str,
+        style_title: str,
+    ) -> bytes:
+        """
+        DEPRECATED: Используйте generate_hairstyle_single().
+        Оставлено для обратной совместимости с Telegram-ботом.
+        
+        На вход:
+            - image_bytes: исходное фото пользователя
+            - style_prompt: подсказка стиля из styles.json
+            - style_title: название стиля (для логов)
+
+        На выход:
+            - байты с НОВОЙ картинкой (PNG/JPEG), либо AIImagesError
+        """
+        return await self.generate_hairstyle_single(
+            image_bytes=image_bytes,
+            style_description=style_prompt,
+            custom_description=None,
+        )
+
+    # ====== СИНХРОННАЯ ЧАСТЬ (запускаем в executor) ======
+
+    
+    def _generate_hairstyle_single_sync(
+        self,
+        image_bytes: bytes,
+        style_description: Optional[str],
+        custom_description: Optional[str],
+        style_id: Optional[str] = None,
+        hair_type: Optional[str] = None,
+        face_shape: Optional[str] = None,
+    ) -> bytes:
+        """
+        Синхронная генерация причёски для одного фото.
+        Запускается в run_in_executor.
+        """
+        text_for_detection = custom_description or style_description or ""
+        length_trend = detect_length_trend(text_for_detection)
+
+        base_prompt = build_single_photo_prompt(
+            style_description=style_description,
+            custom_description=custom_description,
+            style_id=style_id,
+            length_trend=length_trend,
+            hair_type=hair_type,
+            face_shape=face_shape,
+        )
+
+        if style_description and custom_description:
+            mode = "preset+custom"
+        elif style_description:
+            mode = "preset"
+        else:
+            mode = "custom"
+
+        logger.info(
+            "AIImagesService: генерация причёски для одного фото (mode: %s, length_trend: %s, model: %s)",
+            mode,
+            length_trend,
+            self._model,
+        )
+
+        # Предобработка изображения перед отправкой в Gemini
+        prepared_image = prepare_face_image_for_gemini(image_bytes)
+        mime_type = "image/jpeg"  # После предобработки всегда JPEG
+        
+        # Логируем MD5 хэш для диагностики
+        input_hash = _compute_md5_hash(prepared_image)
+        logger.info(f"Single view input hash: {input_hash[:16]}...")
+
+        def extract_image_and_reason(resp_obj):
+            img_result: Optional[bytes] = None
+            finish_reason_other = False
+
+            candidates = getattr(resp_obj, "candidates", None)
+            if candidates:
+                for cand in candidates:
+                    finish_reason = getattr(cand, "finish_reason", None)
+                    if finish_reason == "OTHER":
+                        finish_reason_other = True
+                    if finish_reason and finish_reason not in ["STOP", None, 0, "OTHER"]:
+                        logger.warning(
+                            "AIImagesService: candidate ?????? finish_reason=%s",
+                            finish_reason,
+                        )
+
+                    safety_ratings = getattr(cand, "safety_ratings", None)
+                    if safety_ratings:
+                        for rating in safety_ratings:
+                            if hasattr(rating, "blocked") and rating.blocked:
+                                logger.warning(
+                                    "AIImagesService: ?????????? safety: %s",
+                                    rating,
+                                )
+                                raise AIImagesError(
+                                    "????????? ????????????? ?????????? ????????????. "
+                                    "?????????? ?????? ????."
+                                )
+
+                    content = getattr(cand, "content", None)
+                    if not content:
+                        continue
+                    parts = getattr(content, "parts", None) or []
+                    for part in parts:
+                        inline = getattr(part, "inline_data", None)
+                        if inline and getattr(inline, "data", None):
+                            data = inline.data
+                            # Проверяем, является ли data строкой (base64) или байтами
+                            if isinstance(data, str):
+                                # Декодируем base64 строку в байты
+                                import base64
+                                try:
+                                    img_result = base64.b64decode(data)
+                                    logger.debug("Decoded base64 image data from Gemini response")
+                                except Exception as e:
+                                    logger.warning(f"Failed to decode base64 image data: {e}")
+                                    continue
+                            elif isinstance(data, bytes):
+                                img_result = data
+                            else:
+                                logger.warning(f"Unexpected image data type: {type(data)}")
+                                continue
+                            break
+                    if img_result:
+                        break
+
+            if not img_result:
+                parts_resp = getattr(resp_obj, "parts", None)
+                if parts_resp:
+                    for part in parts_resp:
+                        inline = getattr(part, "inline_data", None)
+                        if inline and getattr(inline, "data", None):
+                            data = inline.data
+                            # Проверяем, является ли data строкой (base64) или байтами
+                            if isinstance(data, str):
+                                # Декодируем base64 строку в байты
+                                import base64
+                                try:
+                                    img_result = base64.b64decode(data)
+                                    logger.debug("Decoded base64 image data from Gemini response (fallback)")
+                                except Exception as e:
+                                    logger.warning(f"Failed to decode base64 image data (fallback): {e}")
+                                    continue
+                            elif isinstance(data, bytes):
+                                img_result = data
+                            else:
+                                logger.warning(f"Unexpected image data type (fallback): {type(data)}")
+                                continue
+                            break
+
+            return img_result, finish_reason_other
+
+        for attempt in range(2):
+            logger.info(
+                "AIImagesService: single attempt %d (mode=%s, length_trend=%s)",
+                attempt + 1,
+                mode,
+                length_trend,
+            )
+            current_prompt = base_prompt if attempt == 0 else f"{base_prompt}\n{RETRY_SINGLE_PROMPT_SUFFIX}"
+            if attempt == 1:
+                logger.warning(
+                    "AIImagesService: retry attempt #%d for single mode (mode=%s, length_trend=%s)",
+                    attempt + 1,
+                    mode,
+                    length_trend,
+                )
+                logger.warning(
+                    "AIImagesService: retry_with_simplified_prompt (single mode, attempt #%d)",
+                    attempt + 1,
+                )
+
+            # ВАЖНО: Порядок TEXT → IMAGE для Gemini multimodal моделей
+            contents = [
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_text(text=current_prompt),
+                        types.Part.from_bytes(
+                            data=prepared_image,
+                            mime_type=mime_type,
+                        ),
+                    ],
+                )
+            ]
+
+            config_obj = types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+                temperature=0.7,  # Optimal for significant but natural hairstyle changes
+            )
+            
+            # Логируем детали запроса для диагностики
+            img_pil = Image.open(io.BytesIO(prepared_image))
+            _log_gemini_request_details(
+                mode=mode,
+                view_type="single",
+                image_size=img_pil.size,
+                mime_type=mime_type,
+                prompt_length=len(current_prompt),
+                contents_structure=contents,
+                config_obj=config_obj,
+            )
+
+            try:
+                resp = self._client.models.generate_content(
+                    model=self._model,
+                    contents=contents,
+                    config=config_obj,
+                )
+            except Exception as e:
+                # Извлекаем детали ошибки
+                error_details = _extract_gemini_error_details(e)
+                error_msg = str(e)
+                
+                # Логируем детали ошибки
+                logger.warning(
+                    f"AIImagesService: Gemini API error (mode={mode}, single): "
+                    f"type={error_details['error_type']}, "
+                    f"message={error_details['error_message'][:200]}, "
+                    f"image_size={img_pil.size}, mime={mime_type}, prompt_len={len(current_prompt)}"
+                )
+                
+                # Логируем полные детали на уровне DEBUG
+                logger.debug(f"Gemini error full details: {error_details}")
+                
+                # Обработка различных типов ошибок Google API
+                if "400" in error_msg or "Bad Request" in error_msg:
+                    # Проверяем на региональные ограничения
+                    if "FAILED_PRECONDITION" in error_msg or "location" in error_msg.lower():
+                        logger.error(f"Gemini API regional restriction: {error_msg[:500]}")
+                        raise AIImagesError(
+                            "Сервис Gemini 3 Pro Image недоступен в вашем регионе. "
+                            "Свяжитесь с администратором для настройки альтернативного решения."
+                        )
+                    # НЕ сводим все 400 к одной причине - логируем реальную причину
+                    detailed_message = error_details.get('response_text') or error_details.get('error_message', 'Unknown 400 error')
+                    logger.warning(f"Gemini API 400 Bad Request: {detailed_message[:500]}")
+                    raise AIImagesError("Не удалось обработать фото. Попробуйте другое или другой стиль.")
+                elif "403" in error_msg or "Forbidden" in error_msg:
+                    logger.warning("AIImagesService: Gemini API 403 - safety restrictions")
+                    raise AIImagesError("Не удалось обработать фото (ограничения безопасности). Попробуйте другой стиль или фото.")
+                elif "429" in error_msg or "rate limit" in error_msg.lower():
+                    # Rate limit - ретраим с задержкой
+                    if attempt < 1:
+                        wait_time = 3 * (attempt + 1)
+                        logger.warning(f"AIImagesService: Gemini API 429 - retrying in {wait_time}s (attempt {attempt + 1}/2)")
+                        time.sleep(wait_time)
+                        continue
+                    raise AIImagesError("Превышен лимит запросов. Пожалуйста, подождите немного и попробуйте снова.")
+                elif "500" in error_msg or "Internal Server Error" in error_msg or "503" in error_msg or "UNAVAILABLE" in error_msg:
+                    # Временные ошибки сервера - ретраим
+                    if attempt < 1:
+                        wait_time = 2 * (attempt + 1)
+                        logger.warning(f"AIImagesService: Gemini API temporary error - retrying in {wait_time}s (attempt {attempt + 1}/2): {error_msg}")
+                        time.sleep(wait_time)
+                        continue
+                    raise RuntimeError("Сервис генерации изображения временно недоступен. Попробуйте позже.")
+                else:
+                    # Проверяем на сетевые ошибки (getaddrinfo, connection и т.д.)
+                    if any(keyword in error_msg.lower() for keyword in ["getaddrinfo", "connection", "timeout", "network"]):
+                        if attempt < 1:
+                            wait_time = 2 * (attempt + 1)
+                            logger.warning(f"AIImagesService: Network error - retrying in {wait_time}s (attempt {attempt + 1}/2): {error_msg}")
+                            time.sleep(wait_time)
+                            continue
+                        raise RuntimeError("Сервис генерации изображения временно недоступен. Проверьте подключение к интернету.")
+                    # Для всех прочих ошибок логируем полные детали
+                    logger.error(
+                        f"AIImagesService: ошибка запроса Gemini (single): {error_details['error_repr']}, "
+                        f"type={error_details['error_type']}"
+                    )
+                    raise AIImagesError(f"Ошибка при генерации изображения: {error_msg}")
+
+            if hasattr(resp, "prompt_feedback") and resp.prompt_feedback:
+                block_reason = getattr(resp.prompt_feedback, "block_reason", None)
+                if block_reason:
+                    logger.warning(
+                        "AIImagesService: ?????????? prompt_feedback: %s", block_reason
+                    )
+                    raise AIImagesError(
+                        "?????? ?? ?????? ?????????. "
+                        "?????????? ???? ??????????????? ????????."
+                    )
+
+            try:
+                img_bytes, finish_reason_other = extract_image_and_reason(resp)
+            except AIImagesError:
+                raise
+            except Exception as e:
+                logger.exception("AIImagesService: ?????? ??????? ?????? Gemini: %s", e)
+                raise AIImagesError(f"?????? ??????? ?????? Gemini: {e}") from e
+
+            if img_bytes:
+                result_hash = _compute_md5_hash(img_bytes)
+                changed_from_input = result_hash != input_hash
+                
+                # Проверяем, не слишком ли похож результат на оригинал
+                is_too_similar = False
+                similarity_value = 0.0
+                if changed_from_input:  # Только если хэши разные (изображение изменилось)
+                    similarity_value = _check_image_similarity(prepared_image, img_bytes, threshold=SIMILARITY_THRESHOLD)
+                    
+                    # Применяем новую логику с константами
+                    if DISABLE_SIMILARITY_FILTER:
+                        is_too_similar = False
+                    else:
+                        is_too_similar = SIMILARITY_THRESHOLD is not None and similarity_value >= SIMILARITY_THRESHOLD
+                
+                logger.info(
+                    "AIImagesService: получено изображение (%d байт), hash=%s..., "
+                    "changed_from_input=%s, similarity=%.4f, threshold=%s, disabled=%s, too_similar=%s",
+                    len(img_bytes),
+                    result_hash[:16],
+                    changed_from_input,
+                    similarity_value,
+                    SIMILARITY_THRESHOLD if SIMILARITY_THRESHOLD is not None else "None",
+                    DISABLE_SIMILARITY_FILTER,
+                    is_too_similar
+                )
+                
+                # Если результат слишком похож и это не последняя попытка - делаем повтор с более жёстким промптом
+                if is_too_similar and attempt < 1:
+                    logger.warning(
+                        "AIImagesService: результат слишком похож на оригинал (similarity %.4f >= %.4f), "
+                        "retrying with stronger prompt (attempt %d/2)",
+                        similarity_value,
+                        SIMILARITY_THRESHOLD,
+                        attempt + 2
+                    )
+                    # Добавляем усиленный суффикс к промпту
+                    current_prompt = base_prompt + "\n\n" + RETRY_SINGLE_PROMPT_SUFFIX
+                    current_prompt += "\n\nCRITICAL: The previous attempt changed the hairstyle too subtly. This time, make a MUCH MORE DRAMATIC and CLEARLY VISIBLE transformation of the haircut. Change length, volume, shape, or texture SUBSTANTIALLY. The result must look OBVIOUSLY different from the input, while still preserving the face and skin completely."
+                    continue
+                
+                return img_bytes
+
+            if finish_reason_other and attempt == 0:
+                logger.warning(
+                    "AIImagesService: finish_reason=OTHER with empty image (mode=%s) -> retry_with_simplified_prompt (#2)",
+                    mode,
+                )
+                continue
+
+            break
+
+        raise AIImagesError(
+            "Не удалось сгенерировать изображение после 2 попыток. "
+            "Попробуйте другой стиль или фото.",
+            error_code="bad_photo"
+        )
+
+
+    def _detect_mime_type(self, data: bytes) -> str:
+        """
+        Определяет MIME-тип изображения по его сигнатуре (magic bytes).
+        """
+        if data.startswith(b'\xff\xd8\xff'):
+            return "image/jpeg"
+        elif data.startswith(b'\x89PNG\r\n\x1a\n'):
+            return "image/png"
+        elif data.startswith(b'GIF87a') or data.startswith(b'GIF89a'):
+            return "image/gif"
+        elif data.startswith(b'RIFF') and data[8:12] == b'WEBP':
+            return "image/webp"
+        else:
+            # По умолчанию считаем JPEG (самый распространённый в Telegram)
+            logger.warning("AIImagesService: failed to detect image type, using image/jpeg")
+            return "image/jpeg"
+
+    # ====== НОВЫЙ МЕТОД: ГЕНЕРАЦИЯ СТРИЖКИ ИЗ РЕФЕРЕНСА ======
+
+    async def generate_hairstyle_from_reference(
+        self,
+        client_image_bytes: bytes,
+        reference_image_bytes: bytes,
+        extra_description: Optional[str] = None,
+    ) -> bytes:
+        """
+        Генерирует причёску по ДВУМ фото (client + reference).
+        Переносит причёску с референса на клиента.
+        
+        Args:
+            client_image_bytes: Фото клиента (селфи)
+            reference_image_bytes: Фото с желаемой причёской
+            extra_description: Дополнительное текстовое описание (опционально)
+        
+        Returns:
+            bytes: Изображение клиента с причёской с референса
+        """
+        if not self._client:
+            raise AIImagesError("Google API key не настроен", error_code="internal_error")
+
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            None,
+            self._generate_hairstyle_from_reference_sync,
+            client_image_bytes,
+            reference_image_bytes,
+            extra_description,
+        )
+    
+    # Backward compatibility для booking preview
+    async def generate_haircut_from_reference(
+        self,
+        selfie_bytes: bytes,
+        reference_bytes: Optional[bytes],
+        custom_description: Optional[str] = None,
+        master_style: Optional[str] = None,
+    ) -> bytes:
+        """
+        DEPRECATED: Используйте generate_hairstyle_from_reference().
+        Оставлено для обратной совместимости с booking endpoint.
+        """
+        # Если нет reference, используем single mode
+        if not reference_bytes:
+            return await self.generate_hairstyle_single(
+                image_bytes=selfie_bytes,
+                style_description=master_style if master_style else None,
+                custom_description=custom_description,
+            )
+        
+        # Иначе используем reference mode
+        # Комбинируем master_style и custom_description в extra_description
+        extra_desc = None
+        if custom_description and master_style:
+            extra_desc = f"{custom_description}\nMaster specialty: {master_style}"
+        elif custom_description:
+            extra_desc = custom_description
+        elif master_style:
+            extra_desc = f"Master specialty: {master_style}"
+        
+        return await self.generate_hairstyle_from_reference(
+            client_image_bytes=selfie_bytes,
+            reference_image_bytes=reference_bytes,
+            extra_description=extra_desc,
+        )
+
+    def _generate_hairstyle_from_reference_sync(
+        self,
+        client_image_bytes: bytes,
+        reference_image_bytes: bytes,
+        extra_description: Optional[str],
+    ) -> bytes:
+        """
+        Синхронная генерация причёски по двум фото (reference mode).
+        Вызывается через run_in_executor.
+        """
+        # Определяем направление изменения длины из дополнительного описания
+        length_trend = detect_length_trend(extra_description)
+        
+        # Используем новый prompt builder
+        base_prompt = build_reference_prompt(
+            extra_description=extra_description,
+            length_trend=length_trend,
+        )
+
+        logger.info(
+            "AIImagesService: генерация причёски из референса (length_trend: %s, модель: %s)",
+            length_trend,
+            self._model,
+        )
+
+        # Валидация входных изображений (вызовет AIImagesBadInputError при проблемах)
+        validate_input_image(client_image_bytes)
+        validate_input_image(reference_image_bytes)
+
+        # Предобработка изображений перед отправкой в Gemini
+        prepared_client = prepare_face_image_for_gemini(client_image_bytes)
+        prepared_reference = prepare_face_image_for_gemini(reference_image_bytes)
+        
+        client_mime = "image/jpeg"  # После предобработки всегда JPEG
+        reference_mime = "image/jpeg"
+        
+        # Логируем MD5 хэши для диагностики
+        client_hash = _compute_md5_hash(prepared_client)
+        reference_hash = _compute_md5_hash(prepared_reference)
+        logger.info(f"Reference mode input hashes: client={client_hash[:16]}..., reference={reference_hash[:16]}...")
+        
+        current_prompt = base_prompt
+        img_bytes = None
+        finish_reason_other = False
+
+        # 2 попытки для reference режима: первая с полным промптом, вторая с упрощённым
+        for attempt in range(2):
+            logger.info(
+                "AIImagesService: reference attempt %d/2 (length_trend=%s, model=%s)",
+                attempt + 1,
+                length_trend,
+                self._model,
+            )
+            
+            # При второй попытке используем упрощённый промпт
+            if attempt == 1:
+                current_prompt = RETRY_REFERENCE_PROMPT_SUFFIX
+                logger.info("AIImagesService: retrying with simplified prompt for reference mode")
+            else:
+                current_prompt = base_prompt
+            
+            # Собираем части контента: prompt + client + reference
+            # ВАЖНО: Порядок TEXT → IMAGE(s) для Gemini multimodal моде<br/>
+            parts = [
+                types.Part.from_text(text=current_prompt),
+                types.Part.from_bytes(
+                    data=prepared_client,
+                    mime_type=client_mime,
+                ),
+                types.Part.from_bytes(
+                    data=prepared_reference,
+                    mime_type=reference_mime,
+                ),
+            ]
+            
+            contents = [
+                types.Content(
+                    role="user",
+                    parts=parts,
+                )
+            ]
+
+            config_obj = types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+                temperature=0.7,  # Optimal for significant but natural hairstyle changes
+            )
+            
+            # Логируем детали запроса для диагностики
+            client_pil = Image.open(io.BytesIO(prepared_client))
+            reference_pil = Image.open(io.BytesIO(prepared_reference))
+            _log_gemini_request_details(
+                mode="reference",
+                view_type="reference",
+                image_size=client_pil.size,  # Размер клиентского изображения
+                mime_type=client_mime,
+                prompt_length=len(current_prompt),
+                contents_structure=contents,
+                config_obj=config_obj,
+            )
+            logger.debug(
+                f"Reference mode image sizes: client={client_pil.size}, reference={reference_pil.size}"
+            )
+
+            try:
+                resp = self._client.models.generate_content(
+                    model=self._model,
+                    contents=contents,
+                    config=config_obj,
+                )
+                
+                # Обработка успешного ответа
+                img_bytes = None
+                candidates = getattr(resp, "candidates", None)
+                if candidates:
+                    for cand in candidates:
+                        finish_reason = getattr(cand, "finish_reason", None)
+                        
+                        # Проверяем finish_reason
+                        if finish_reason == "OTHER":
+                            finish_reason_other = True
+                        
+                        if finish_reason and finish_reason not in ["STOP", None, 0, "OTHER"]:
+                            logger.warning(
+                                "AIImagesService: candidate имеет finish_reason=%s",
+                                finish_reason,
+                            )
+                        
+                        safety_ratings = getattr(cand, "safety_ratings", None)
+                        if safety_ratings:
+                            pass 
+                        
+                        content = getattr(cand, "content", None)
+                        if not content:
+                            continue
+                        parts_resp = getattr(content, "parts", None) or []
+                        for part in parts_resp:
+                            inline = getattr(part, "inline_data", None)
+                            if inline and getattr(inline, "data", None):
+                                data = inline.data
+                                if isinstance(data, str):
+                                    import base64
+                                    try:
+                                        img_bytes = base64.b64decode(data)
+                                        logger.debug("Decoded base64 image data from Gemini response (reference)")
+                                    except Exception as e:
+                                        logger.warning(f"Failed to decode base64 image data (reference): {e}")
+                                        continue
+                                elif isinstance(data, bytes):
+                                    img_bytes = data
+                                else:
+                                    logger.warning(f"Unexpected image data type (reference): {type(data)}")
+                                    continue
+                                break
+                        if img_bytes:
+                            break
+
+                if not img_bytes:
+                    # Старый формат fallback
+                    parts_resp = getattr(resp, "parts", None)
+                    if parts_resp:
+                        for part in parts_resp:
+                            inline = getattr(part, "inline_data", None)
+                            if inline and getattr(inline, "data", None):
+                                data = inline.data
+                                if isinstance(data, str):
+                                    import base64
+                                    try:
+                                        img_bytes = base64.b64decode(data)
+                                        logger.debug("Decoded base64 image data from Gemini response (reference fallback)")
+                                    except Exception as e:
+                                        logger.warning(f"Failed to decode base64 image data (reference fallback): {e}")
+                                        continue
+                                elif isinstance(data, bytes):
+                                    img_bytes = data
+                                else:
+                                    logger.warning(f"Unexpected image data type (reference fallback): {type(data)}")
+                                    continue
+                                break
+
+                # Если картинка есть - возвращаем
+                if img_bytes:
+                    result_hash = _compute_md5_hash(img_bytes)
+                    changed_from_client = result_hash != client_hash
+                    
+                    logger.info(
+                        "AIImagesService: reference успешно сгенерирован (%d байт), "
+                        "hash=%s..., changed_from_client=%s",
+                        len(img_bytes),
+                        result_hash[:16],
+                        changed_from_client
+                    )
+                    
+                    return img_bytes
+                
+                # Картинки нет после успешного запроса
+                if attempt == 0:
+                    logger.warning("AIImagesService: No image in response, retrying with simplified prompt")
+                    continue
+                    
+            except Exception as e:
+                error_details = _parse_gemini_error(e)
+                error_msg = error_details.get('error_message', str(e))
+                
+                # Логируем детали ошибки
+                logger.error(
+                    f"AIImagesService: Gemini API error (reference attempt {attempt + 1}/2): "
+                    f"{error_details['error_repr']}, type={error_details['error_type']}"
+                )
+                
+                # При первой попытке пробуем retry
+                if attempt == 0:
+                    # Проверяем, стоит ли делать retry
+                    if any(keyword in error_msg for keyword in ["500", "503", "timeout", "UNAVAILABLE", "ServerError"]):
+                        logger.warning("AIImagesService: Temporary error, retrying with simplified prompt")
+                        continue
+                    # Для других ошибок тоже делаем retry
+                    logger.warning("AIImagesService: Error on first attempt, retrying")
+                    continue
+                
+                # После второй попытки - выбрасываем ошибку с кодом
+                if "400" in error_msg or "Bad Request" in error_msg:
+                    raise AIImagesError(
+                        "Не удалось обработать фото или референс. Попробуйте другие изображения.",
+                        error_code="bad_photo"
+                    )
+                elif "403" in error_msg or "Forbidden" in error_msg:
+                    raise AIImagesError(
+                        "Изображение заблокировано ограничениями безопасности. Попробуйте другие фото.",
+                        error_code="bad_photo"
+                    )
+                elif "429" in error_msg or "rate limit" in error_msg.lower():
+                    raise AIImagesError(
+                        "Превышен лимит запросов. Пожалуйста, подождите немного и попробуйте снова.",
+                        error_code="limit_exceeded"
+                    )
+                elif "regional" in error_msg.lower() or "region" in error_msg.lower():
+                    raise AIImagesError(
+                        "Сервис Gemini недоступен в вашем регионе.",
+                        error_code="service_unavailable"
+                    )
+                else:
+                    # Общая ошибка сервиса
+                    raise AIImagesError(
+                        "Сервис генерации изображения временно недоступен. Попробуйте позже.",
+                        error_code="service_unavailable"
+                    )
+        
+        # Если дошли сюда - картинки так и не получили после 2 попыток
+        raise AIImagesError(
+            "Не удалось сгенерировать изображение по референсу после 2 попыток. "
+            "Попробуйте другие фото или референс.",
+            error_code="bad_photo"
+        )
+
+
+# Глобальный экземпляр, как и раньше
+ai_images_service = AIImagesService()

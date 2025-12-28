@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тест загрузки фото каталога</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #1a1a1a;
+            color: white;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .card {
+            background: #2a2a2a;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #444;
+        }
+        .card img {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+        }
+        .card-title {
+            padding: 10px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        .status {
+            color: #4ade80;
+        }
+        .error {
+            color: #f87171;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 Тест загрузки фото каталога стрижек</h1>
+    <p>Проверка доступности всех 18 фото из <code>/styles/catalog/</code></p>
+    
+    <div id="stats"></div>
+    <div class="grid" id="grid"></div>
+
+    <script>
+        const styles = [
+            { id: 1, name: 'Фейд', file: '1-fade.jpg' },
+            { id: 2, name: 'Тейпер фейд', file: '2-taper-fade.jpg' },
+            { id: 3, name: 'Текстурный кропп', file: '3-textured-crop.jpg' },
+            { id: 4, name: 'Сайд парт', file: '4-side-part.jpg' },
+            { id: 5, name: 'Сликбэк', file: '5-slick-back.jpg' },
+            { id: 6, name: 'Шторы', file: '6-curtains.jpg' },
+            { id: 7, name: 'Маллет', file: '7-mullet.jpg' },
+            { id: 8, name: 'Помпадур', file: '8-pompadour.jpg' },
+            { id: 9, name: 'Стрижка flow', file: '9-flow.jpg' },
+            { id: 10, name: 'Wolf cut', file: '10-wolf-cut.jpg' },
+            { id: 11, name: 'Удлинённый кропп', file: '11-long-crop.jpg' },
+            { id: 12, name: 'Классическая удлинённая', file: '12-classic-medium.jpg' },
+            { id: 13, name: 'Кропп', file: '13-crop.jpg' },
+            { id: 14, name: 'Андеркат', file: '14-undercut.jpg' },
+            { id: 15, name: 'Кудрявый объём', file: '15-curly-volume.jpg' },
+            { id: 16, name: 'Бокс', file: '16-box-cut.jpg' },
+            { id: 17, name: 'С чёлкой', file: '17-fringe.jpg' },
+            { id: 18, name: 'Небрежный стиль', file: '18-messy-style.jpg' },
+        ];
+
+        const grid = document.getElementById('grid');
+        const stats = document.getElementById('stats');
+        let loaded = 0;
+        let failed = 0;
+
+        styles.forEach(style => {
+            const card = document.createElement('div');
+            card.className = 'card';
+            
+            const img = document.createElement('img');
+            const path = `/styles/catalog/${style.file}`;
+            img.src = path;
+            img.alt = style.name;
+            
+            img.onload = () => {
+                loaded++;
+                updateStats();
+            };
+            
+            img.onerror = () => {
+                failed++;
+                img.style.display = 'none';
+                card.innerHTML += `<div style="padding: 20px; color: #f87171;">❌ Ошибка загрузки<br><small>${path}</small></div>`;
+                updateStats();
+            };
+            
+            const title = document.createElement('div');
+            title.className = 'card-title';
+            title.textContent = `${style.id}. ${style.name}`;
+            
+            card.appendChild(img);
+            card.appendChild(title);
+            grid.appendChild(card);
+        });
+
+        function updateStats() {
+            stats.innerHTML = `
+                <p>
+                    <span class="status">✅ Загружено: ${loaded}</span> / 
+                    <span class="error">❌ Ошибки: ${failed}</span> / 
+                    <strong>Всего: ${styles.length}</strong>
+                </p>
+            `;
+        }
+
+        updateStats();
+    </script>
+</body>
+</html>
+

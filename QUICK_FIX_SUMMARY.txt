@@ -1,0 +1,70 @@
+═══════════════════════════════════════════════════════════════
+  QUICK FIX - 401 Error + Download in Telegram WebView
+═══════════════════════════════════════════════════════════════
+
+✅ FIXES APPLIED:
+  1. Added debug logging for 401 errors (web_app.py)
+  2. Fixed download in Telegram WebView (telegram.ts)
+  3. Enhanced hold-to-compare with touchAction (ResultComparison.tsx)
+  4. Updated APP_VERSION to 20250101_3 (config.py)
+
+═══════════════════════════════════════════════════════════════
+  DEPLOYMENT (ONE COMMAND)
+═══════════════════════════════════════════════════════════════
+
+bash deploy_auth_download_fix.sh
+
+═══════════════════════════════════════════════════════════════
+  VERIFICATION
+═══════════════════════════════════════════════════════════════
+
+# 1. Test whoami
+curl https://sheriff24.ru/api/telegram/whoami
+
+# 2. Check logs (look for initData presence)
+ssh root@144.31.74.211 'journalctl -u barberai.service -f --lines=50 | grep "send-to-telegram"'
+
+# 3. Test in Telegram
+- Generate hairstyle
+- Click "Скачать" → should open external browser
+- Click "В Telegram" → check logs for initData
+- Hold image → should show original
+
+═══════════════════════════════════════════════════════════════
+  TROUBLESHOOTING 401 ERROR
+═══════════════════════════════════════════════════════════════
+
+Check logs for:
+  [send-to-telegram] Headers: X-Telegram-InitData=present
+  [send-to-telegram] initData: [X-Telegram-InitData] len=XXX
+  [send-to-telegram] telegram_user extracted: user_id=123456789
+
+If missing:
+  X-Telegram-InitData=missing → Frontend issue (check axios)
+  initData len=0 → User needs to restart Telegram
+  telegram_user is None → Auth validation failed
+
+═══════════════════════════════════════════════════════════════
+  FILES CHANGED
+═══════════════════════════════════════════════════════════════
+
+Backend:
+  • web_app.py (debug logging)
+  • config.py (APP_VERSION)
+
+Frontend:
+  • frontend/src/lib/telegram.ts (download fix)
+  • frontend/src/components/ResultComparison.tsx (touchAction)
+
+═══════════════════════════════════════════════════════════════
+  ROLLBACK
+═══════════════════════════════════════════════════════════════
+
+ssh root@144.31.74.211
+cd /opt/iabarber.sheriff
+cp web_app.py.backup_* web_app.py
+cp config.py.backup_* config.py
+cd frontend && rm -rf dist && mv dist.backup dist
+systemctl restart barberai.service
+
+═══════════════════════════════════════════════════════════════

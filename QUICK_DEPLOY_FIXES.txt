@@ -1,0 +1,103 @@
+═══════════════════════════════════════════════════════════════
+  QUICK DEPLOY - Critical Fixes (2025-01-01)
+═══════════════════════════════════════════════════════════════
+
+✅ FIXES:
+  1. Hold-to-compare (pointer events)
+  2. Download toast messages (method-specific)
+  3. Debug endpoint /api/telegram/whoami
+
+═══════════════════════════════════════════════════════════════
+  DEPLOYMENT COMMANDS
+═══════════════════════════════════════════════════════════════
+
+# Option 1: Automated (recommended)
+bash deploy_critical_fixes.sh
+
+# Option 2: Manual
+cd frontend && npm run build
+cd dist && tar -czf dist.tgz * && cd ../..
+scp web_app.py root@144.31.74.211:/tmp/web_app.py.new
+scp frontend/dist/dist.tgz root@144.31.74.211:/tmp/
+
+ssh root@144.31.74.211
+cd /opt/iabarber.sheriff
+cp web_app.py web_app.py.backup_$(date +%Y%m%d_%H%M%S)
+mv /tmp/web_app.py.new web_app.py
+cd frontend && rm -rf dist.backup && mv dist dist.backup
+mkdir dist && cd dist && tar -xzf /tmp/dist.tgz
+chown -R root:www-data /opt/iabarber.sheriff/frontend/dist
+find /opt/iabarber.sheriff/frontend/dist -type d -exec chmod 750 {} \;
+find /opt/iabarber.sheriff/frontend/dist -type f -exec chmod 640 {} \;
+systemctl restart barberai.service
+
+═══════════════════════════════════════════════════════════════
+  CACHE BUST (REQUIRED!)
+═══════════════════════════════════════════════════════════════
+
+ssh root@144.31.74.211
+nano /opt/iabarber.sheriff/config.py
+# Change: APP_VERSION = "20250101_2"
+systemctl restart barberai.service
+
+═══════════════════════════════════════════════════════════════
+  VERIFICATION
+═══════════════════════════════════════════════════════════════
+
+# Test whoami endpoint
+curl https://sheriff24.ru/api/telegram/whoami
+
+# Check logs
+ssh root@144.31.74.211 'journalctl -u barberai.service -f --lines=50'
+
+# Test in Telegram:
+1. Generate hairstyle
+2. Hold finger on image → should show original
+3. Click "Скачать" → check toast message
+4. Click "В Telegram" → should send to bot
+
+═══════════════════════════════════════════════════════════════
+  ROLLBACK (if needed)
+═══════════════════════════════════════════════════════════════
+
+ssh root@144.31.74.211
+cd /opt/iabarber.sheriff
+cp web_app.py.backup_YYYYMMDD_HHMMSS web_app.py
+cd frontend && rm -rf dist && mv dist.backup dist
+systemctl restart barberai.service
+
+═══════════════════════════════════════════════════════════════
+  DEBUG 401 ERRORS
+═══════════════════════════════════════════════════════════════
+
+# In Telegram WebApp DevTools console:
+fetch('/api/telegram/whoami').then(r=>r.json()).then(console.log)
+
+# Interpret results:
+has_init_data: false  → Frontend issue (check axios interceptor)
+ok: false             → initData invalid (user restart app)
+source: null          → Backend issue (check Caddy/CORS)
+
+═══════════════════════════════════════════════════════════════
+  FILES CHANGED
+═══════════════════════════════════════════════════════════════
+
+Backend:
+  • web_app.py (added whoami endpoint)
+
+Frontend:
+  • frontend/src/components/ResultComparison.tsx (pointer events)
+  • frontend/src/pages/HairstyleStudio.tsx (toast messages)
+
+═══════════════════════════════════════════════════════════════
+  STATUS
+═══════════════════════════════════════════════════════════════
+
+✅ Backend compiled
+✅ Frontend built
+✅ Ready for deployment
+⏳ Awaiting deployment
+⏳ Awaiting cache bust
+⏳ Awaiting verification
+
+═══════════════════════════════════════════════════════════════

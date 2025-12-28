@@ -1,0 +1,90 @@
+=== QUICK DEPLOY: Download & Telegram Fix ===
+
+ПРОБЛЕМЫ ИСПРАВЛЕНЫ:
+✅ Скачивание работает в Telegram (открывает внешний браузер)
+✅ Send to Telegram не получает 401 (initData передаётся правильно)
+✅ Caption содержит @Sheriff_AI_bot
+
+ИЗМЕНЁННЫЕ ФАЙЛЫ:
+- frontend/src/lib/telegram.ts
+- frontend/src/pages/HairstyleStudio.tsx
+- web_app.py
+
+BUILD: ✅ 4.26s, no errors
+
+=== КОМАНДЫ ДЕПЛОЯ ===
+
+# LOCAL (Windows PowerShell)
+cd frontend
+npm run build
+tar -czf dist.tgz -C dist .
+scp dist.tgz root@144.31.74.211:/tmp/
+
+# SERVER (SSH)
+ssh root@144.31.74.211
+
+# Backup & Deploy Frontend
+cd /opt/iabarber.sheriff/frontend
+cp -r dist dist.backup.$(date +%Y%m%d_%H%M%S)
+cd /tmp
+tar -xzf dist.tgz -C /opt/iabarber.sheriff/frontend/dist/
+rm dist.tgz
+
+# Permissions
+cd /opt/iabarber.sheriff/frontend
+chown -R www-data:www-data dist
+find dist -type d -exec chmod 750 {} \;
+find dist -type f -exec chmod 640 {} \;
+chmod g+s dist
+
+# Cache Bust
+nano /opt/iabarber.sheriff/config.py
+# Change: APP_VERSION = "20250101_4"
+
+# Restart Services
+systemctl restart barberai.service
+systemctl reload caddy
+systemctl status barberai.service
+
+=== ПРОВЕРКА ===
+
+# 1. Download в Telegram Desktop
+- Открыть https://t.me/Sheriff_AI_bot
+- /start → Открыть приложение
+- Сгенерировать причёску
+- Нажать "Скачать"
+- Ожидается: открывается внешний браузер, файл скачивается
+
+# 2. Download в браузере
+- Открыть https://sheriff24.ru/
+- Сгенерировать причёску
+- Нажать "Скачать"
+- Ожидается: файл скачивается с watermark
+
+# 3. Send to Telegram
+- В Telegram Mini App
+- Сгенерировать причёску
+- Нажать "Сохранить в Telegram"
+- Ожидается: изображение в чате с ботом, caption с @Sheriff_AI_bot
+
+# 4. Логи (не должно быть 401)
+journalctl -u barberai.service -n 100 | grep -i "401\|unauthorized"
+journalctl -u barberai.service -n 50 | grep -i "sent to telegram"
+
+=== WATERMARK ===
+Текст: "Sheriff AI • Barbershop"
+Позиция: правый нижний угол
+Качество: JPEG 95%
+
+=== CAPTION ===
+✂️ {style_title}
+
+💈 Сгенерировано в Sheriff Barbershop AI
+🤖 @Sheriff_AI_bot
+
+=== ROLLBACK ===
+cd /opt/iabarber.sheriff/frontend
+LATEST_BACKUP=$(ls -t dist.backup.* | head -1)
+rm -rf dist
+cp -r $LATEST_BACKUP dist
+systemctl reload caddy

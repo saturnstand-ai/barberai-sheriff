@@ -1,0 +1,76 @@
+=== QUICK DEPLOY: Button Fixes ===
+
+FILES CHANGED:
+- frontend/src/lib/telegram.ts (NEW)
+- frontend/src/pages/HairstyleStudio.tsx
+- frontend/src/pages/PromotionsPage.tsx
+
+BUILD STATUS: ✅ Success (11.90s, no errors)
+
+=== LOCAL (Windows PowerShell) ===
+
+cd frontend
+npm run build
+tar -czf dist.tgz -C dist .
+scp dist.tgz root@144.31.74.211:/tmp/
+
+=== SERVER (SSH) ===
+
+ssh root@144.31.74.211
+
+# Backup & Deploy
+cd /opt/iabarber.sheriff/frontend
+cp -r dist dist.backup.$(date +%Y%m%d_%H%M%S)
+cd /tmp
+tar -xzf dist.tgz -C /opt/iabarber.sheriff/frontend/dist/
+rm dist.tgz
+
+# Permissions
+cd /opt/iabarber.sheriff/frontend
+chown -R www-data:www-data dist
+find dist -type d -exec chmod 750 {} \;
+find dist -type f -exec chmod 640 {} \;
+chmod g+s dist
+
+# Cache Bust
+nano /opt/iabarber.sheriff/config.py
+# Change: APP_VERSION = "20250101_3"
+
+# Restart
+systemctl restart barberai.service
+systemctl reload caddy
+systemctl status barberai.service
+
+=== VERIFY ===
+
+# Browser test
+curl -I https://sheriff24.ru/
+
+# Telegram test
+1. Open https://t.me/sheriff_barber_bot
+2. /start → Open app
+3. Generate hairstyle
+4. Test "Скачать" (should show toast in TG, download in browser)
+5. Test "Сохранить в Telegram" (should send to bot chat)
+6. Test "Записаться" in Акции (should open Yclients)
+
+# Logs
+journalctl -u barberai.service -n 50
+journalctl -u caddy -n 20
+
+=== WHAT'S FIXED ===
+
+✅ Download button works in browser (with watermark)
+✅ Download button shows toast in Telegram
+✅ Send to Telegram button works (sends with watermark)
+✅ Send to Telegram shows error in browser + offers to open bot
+✅ Booking button works in Promotions (opens Yclients)
+✅ All buttons use proper Telegram WebApp API
+
+=== ROLLBACK ===
+
+cd /opt/iabarber.sheriff/frontend
+LATEST_BACKUP=$(ls -t dist.backup.* | head -1)
+rm -rf dist
+cp -r $LATEST_BACKUP dist
+systemctl reload caddy

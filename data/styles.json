@@ -1,0 +1,109 @@
+[
+  {
+    "id": "fade",
+    "title": "Фейд",
+    "prompt_hint": "короткие виски, плавный переход, fade haircut, clean fade transition",
+    "variants": ["Низкий фейд", "Средний фейд", "Высокий фейд"]
+  },
+  {
+    "id": "taper_fade",
+    "title": "Тейпер фейд",
+    "prompt_hint": "плавный переход на висках и затылке, taper fade haircut, gradual blend",
+    "variants": ["Низкий тейпер", "Средний тейпер"]
+  },
+  {
+    "id": "textured_crop",
+    "title": "Текстурный кропп",
+    "prompt_hint": "текстурный верх с чёлкой, textured crop haircut, choppy fringe, modern crop",
+    "variants": ["С чёлкой", "Без чёлки"]
+  },
+  {
+    "id": "side_part",
+    "title": "Сайд парт",
+    "prompt_hint": "боковой пробор, классическая укладка, side part haircut, clean side parting"
+  },
+  {
+    "id": "slick_back",
+    "title": "Сликбэк",
+    "prompt_hint": "гладкая укладка назад, slicked back hair, glossy finish"
+  },
+  {
+    "id": "curtains",
+    "title": "Шторы",
+    "prompt_hint": "чёлка на две стороны, curtain bangs, middle part fringe, 90s style",
+    "variants": ["Короткие", "Средние", "Длинные"]
+  },
+  {
+    "id": "mullet",
+    "title": "Маллет",
+    "prompt_hint": "короткий верх, длинный затылок, modern mullet haircut, business in front party in back",
+    "variants": ["Классический", "Современный"]
+  },
+  {
+    "id": "pompadour",
+    "title": "Помпадур",
+    "prompt_hint": "объёмная укладка назад, pompadour hairstyle, volume on top"
+  },
+  {
+    "id": "caesar",
+    "title": "Цезарь",
+    "prompt_hint": "короткая чёлка вперёд, caesar cut, short horizontal fringe"
+  },
+  {
+    "id": "quiff",
+    "title": "Квифф",
+    "prompt_hint": "объём вперёд и наверх, quiff hairstyle, volume forward"
+  },
+  {
+    "id": "flow_cut",
+    "title": "Стрижка flow",
+    "prompt_hint": "средняя длина, естественный поток волос, flow hairstyle, hockey hair, swept back medium length"
+  },
+  {
+    "id": "wolf_cut",
+    "title": "Wolf cut",
+    "prompt_hint": "многослойная стрижка, объём на макушке, wolf cut, shaggy layers, textured mullet hybrid"
+  },
+  {
+    "id": "long_crop",
+    "title": "Удлинённый кропп",
+    "prompt_hint": "удлинённый текстурный верх, long crop haircut, extended fringe, textured top",
+    "variants": ["Прямая чёлка", "Рваная чёлка"]
+  },
+  {
+    "id": "classic_long",
+    "title": "Классическая удлинённая",
+    "prompt_hint": "классическая мужская стрижка средней длины, classic medium length haircut, timeless style"
+  },
+  {
+    "id": "crop",
+    "title": "Кропп",
+    "prompt_hint": "короткая макушка, текстура, crop haircut, french crop"
+  },
+  {
+    "id": "undercut",
+    "title": "Андеркат",
+    "prompt_hint": "височно-затылочная зона коротко, верх длиннее, undercut haircut"
+  },
+  {
+    "id": "curly_volume",
+    "title": "Кудрявый объём",
+    "prompt_hint": "объёмные кудри, натуральная текстура, curly hair, natural curls"
+  },
+  {
+    "id": "buzz",
+    "title": "Бокс",
+    "prompt_hint": "очень короткая стрижка, buzz cut, military cut"
+  },
+  {
+    "id": "fringe",
+    "title": "С чёлкой",
+    "prompt_hint": "чёлка вперёд, fringe hairstyle, bangs"
+  },
+  {
+    "id": "messy_style",
+    "title": "Небрежный стиль",
+    "prompt_hint": "небрежная укладка, текстурированные волосы, messy hair, casual textured",
+    "variants": ["Короткие волосы", "Средние волосы", "Длинные волосы"]
+  }
+]

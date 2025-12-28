@@ -1,0 +1,78 @@
+// Замена для handleDownload и handleSendToTelegram в HairstyleStudio.tsx
+
+// ЗАМЕНИТЬ handleDownload (строки ~390-510):
+  const handleDownload = () => {
+    const now = new Date();
+    const filename = `SheriffAI_${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}.jpg`;
+    
+    // Проверяем Telegram WebApp
+    const isTelegramWebApp = typeof window !== 'undefined' && window.Telegram?.WebApp;
+    
+    // Для Telegram НЕ используем download - вместо этого показываем кнопку "Сохранить в Telegram"
+    // Эта функция вызывается только для обычного браузера
+    if (isTelegramWebApp) {
+      toast('Используйте кнопку "Сохранить в Telegram" ниже', { duration: 3000 });
+      return;
+    }
+    
+    // Обычный браузер: используем download endpoint для получения файла с watermark
+    if (generatedImageId) {
+      const downloadUrl = `${window.location.origin}/api/generated/${generatedImageId}/download`;
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      
+      try {
+        link.click();
+        toast.success('Скачивание началось');
+      } catch (error) {
+        console.error('Download failed:', error);
+        window.open(downloadUrl, '_blank');
+      } finally {
+        document.body.removeChild(link);
+      }
+      return;
+    }
+    
+    // Fallback: blob
+    if (resultBlob) {
+      const url = URL.createObjectURL(resultBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 100);
+      toast.success('Сохранено');
+    } else {
+      toast.error('Изображение не найдено');
+    }
+  };
+
+// ЗАМЕНИТЬ handleSendToTelegram (строки ~510-540):
+  const handleSendToTelegram = async () => {
+    if (!generatedImageId) {
+      toast.error('Изображение ещё не сгенерировано');
+      return;
+    }
+
+    setIsSendingToTelegram(true);
+    hapticFeedback('medium');
+
+    try {
+      await apiClient.sendGeneratedToTelegram(generatedImageId);
+      toast.success('Отправлено в Telegram! Проверьте чат с ботом.');
+      if (isTelegramWebApp()) notificationFeedback('success');
+    } catch (err) {
+      console.error('Send to Telegram error:', err);
+      const error = err as { detail?: string; message?: string };
+      const msg = error?.detail || error?.message || 'Не удалось отправить в Telegram';
+      toast.error(msg);
+    } finally {
+      setIsSendingToTelegram(false);
+    }
+  };

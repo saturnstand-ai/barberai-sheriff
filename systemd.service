@@ -1,0 +1,63 @@
+[Unit]
+Description=AI Barber Bot - Telegram Bot
+After=network.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+Group=YOUR_GROUP
+WorkingDirectory=/path/to/ai-barber-bot
+Environment="PATH=/path/to/ai-barber-bot/.venv/bin"
+EnvironmentFile=/path/to/ai-barber-bot/.env
+ExecStart=/path/to/ai-barber-bot/.venv/bin/python main.py
+
+# Автоматический перезапуск при падении
+Restart=always
+RestartSec=10
+
+# Ограничения ресурсов
+LimitNOFILE=4096
+
+# Логирование
+StandardOutput=append:/path/to/ai-barber-bot/logs/systemd.log
+StandardError=append:/path/to/ai-barber-bot/logs/systemd-error.log
+
+[Install]
+WantedBy=multi-user.target
+
+
+# ============================================================
+# ALTERNATIVE: Web App Service (FastAPI + Uvicorn)
+# ============================================================
+# If you run the web app separately, use this configuration:
+#
+# [Unit]
+# Description=AI Barber Bot - Web API (FastAPI)
+# After=network.target
+#
+# [Service]
+# Type=simple
+# User=YOUR_USER
+# Group=YOUR_GROUP
+# WorkingDirectory=/path/to/ai-barber-bot
+# Environment="PATH=/path/to/ai-barber-bot/.venv/bin"
+# EnvironmentFile=/path/to/ai-barber-bot/.env
+#
+# # IMPORTANT: Increased timeouts for hairstyle generation
+# # --timeout-keep-alive: Keep connections alive for long-running requests
+# # The AI generation can take up to 150+ seconds
+# ExecStart=/path/to/ai-barber-bot/.venv/bin/uvicorn web_app:app \
+#     --host 0.0.0.0 \
+#     --port 8000 \
+#     --timeout-keep-alive 180 \
+#     --workers 2
+#
+# Restart=always
+# RestartSec=10
+# LimitNOFILE=4096
+#
+# StandardOutput=append:/path/to/ai-barber-bot/logs/webapp.log
+# StandardError=append:/path/to/ai-barber-bot/logs/webapp-error.log
+#
+# [Install]
+# WantedBy=multi-user.target

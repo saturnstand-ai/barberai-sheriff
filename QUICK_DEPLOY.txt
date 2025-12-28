@@ -1,0 +1,113 @@
+═══════════════════════════════════════════════════════════════
+  QUICK DEPLOYMENT GUIDE - FAQ TypeError Fix
+═══════════════════════════════════════════════════════════════
+
+PROBLEM: Server returns 500 with TypeError on /api/faq/* endpoints
+
+SOLUTION: Deploy updated files and restart service
+
+═══════════════════════════════════════════════════════════════
+  DEPLOYMENT COMMANDS
+═══════════════════════════════════════════════════════════════
+
+1. VERIFY LOCAL FILES (on your machine):
+   
+   python -m py_compile services/hair_faq_ai.py
+   python -m py_compile web_app.py
+
+
+2. DEPLOY TO SERVER (replace USER@SERVER):
+
+   scp services/hair_faq_ai.py USER@SERVER:/opt/iabarber.sheriff/services/
+   scp web_app.py USER@SERVER:/opt/iabarber.sheriff/
+
+
+3. SSH TO SERVER AND RESTART:
+
+   ssh USER@SERVER
+   
+   cd /opt/iabarber.sheriff
+   
+   # Clear Python cache (CRITICAL!)
+   find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+   find . -name "*.pyc" -delete
+   
+   # Restart service
+   sudo systemctl restart iabarber.service
+   
+   # Check status
+   sudo systemctl status iabarber.service
+   
+   # Follow logs
+   sudo journalctl -u iabarber.service -f
+
+
+4. VERIFY ENDPOINTS WORK:
+
+   # Test FAQ
+   curl -X POST "http://localhost:8001/api/faq/ask" \
+     -H "Content-Type: application/json" \
+     -d '{"question": "Тест"}' \
+     -w "\nHTTP: %{http_code}\n"
+   
+   # Expected: 200 OK
+
+
+═══════════════════════════════════════════════════════════════
+  AUTOMATED DEPLOYMENT (Alternative)
+═══════════════════════════════════════════════════════════════
+
+   chmod +x deploy_fix.sh
+   ./deploy_fix.sh USER@SERVER
+
+
+═══════════════════════════════════════════════════════════════
+  TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════
+
+Still getting TypeError?
+→ Python cache not cleared. Run on server:
+  
+  cd /opt/iabarber.sheriff
+  find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+  find . -name "*.pyc" -delete
+  sudo systemctl stop iabarber.service
+  sleep 3
+  sudo systemctl start iabarber.service
+
+
+Service won't start?
+→ Check logs:
+  
+  sudo journalctl -u iabarber.service -n 50 --no-pager
+
+
+Getting 502 errors?
+→ Check GOOGLE_API_KEY in .env:
+  
+  cd /opt/iabarber.sheriff
+  grep GOOGLE_API_KEY .env
+  # Should show: GOOGLE_API_KEY=AIza...
+
+
+═══════════════════════════════════════════════════════════════
+  EXPECTED RESULTS AFTER FIX
+═══════════════════════════════════════════════════════════════
+
+✓ /api/faq/ask → 200 (Russian answer)
+✓ /api/faq/ask-with-images → 200 or 422 (NOT 500)
+✓ /api/vision/face-shape → 200 or 422 (NOT 500)
+✓ No TypeError in logs
+✓ Frontend FAQ page works
+✓ Can attach photos in FAQ
+
+
+═══════════════════════════════════════════════════════════════
+  FILES CHANGED
+═══════════════════════════════════════════════════════════════
+
+services/hair_faq_ai.py - Added user_id and images parameters
+web_app.py - Improved error handling (422/415/502 instead of 500)
+
+
+═══════════════════════════════════════════════════════════════
