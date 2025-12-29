@@ -80,8 +80,6 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
   const [profileResultImage, setProfileResultImage] = useState<string | null>(null);
   const [errorDetails, setErrorDetails] = useState<{ message: string; tone: 'hard' | 'soft' } | null>(null);
   const [generatedImageId, setGeneratedImageId] = useState<string | null>(null);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [_isSendingToTelegram, setIsSendingToTelegram] = useState(false);
 
   // Quiz
   const [showQuiz, setShowQuiz] = useState(false);
@@ -397,15 +395,17 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
     if (generatedImageId) {
       const downloadUrl = `${window.location.origin}/api/generated/${generatedImageId}/download`;
       try {
-        const method = await downloadFile(downloadUrl, filename);
+        const method = await downloadFile(downloadUrl, filename, generatedImageId);
         
         // Показываем соответствующий toast в зависимости от метода
-        if (method === 'blob') {
-          toast.success('Скачивание началось');
+        if (method === 'telegram') {
+          toast.success('Файл отправлен в Telegram');
+        } else if (method === 'blob') {
+          toast.success('Файл скачан');
         } else if (method === 'share') {
           toast.success('Поделиться');
-        } else if (method === 'external') {
-          toast.success('Открыто в браузере');
+        } else if (method === 'error') {
+          toast.error('Не удалось скачать. Попробуйте ещё раз.');
         }
       } catch (error) {
         console.error('Download failed:', error);
@@ -421,12 +421,14 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
         const method = await downloadFile(url, filename);
         
         // Показываем соответствующий toast
-        if (method === 'blob') {
-          toast.success('Сохранено');
+        if (method === 'telegram') {
+          toast.success('Файл отправлен в Telegram');
+        } else if (method === 'blob') {
+          toast.success('Файл скачан');
         } else if (method === 'share') {
           toast.success('Поделиться');
-        } else if (method === 'external') {
-          toast.success('Открыто в браузере');
+        } else if (method === 'error') {
+          toast.error('Не удалось скачать. Попробуйте ещё раз.');
         }
       } catch (error) {
         console.error('Download failed:', error);
@@ -436,54 +438,6 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
       }
     } else {
       toast.error('Изображение не найдено');
-    }
-  };
-
-  const handleSendToTelegram = async () => {
-    if (!generatedImageId) {
-      toast.error('Изображение ещё не сгенерировано');
-      return;
-    }
-
-    // Import telegram utilities
-    const { canSendToTelegram, openTelegramLink } = await import('../lib/telegram');
-    
-    // Проверяем, что мы в Telegram и есть initData
-    if (!canSendToTelegram()) {
-      // Не в Telegram или нет initData - показываем CTA
-      toast.error('Откройте приложение в Telegram', { duration: 3000 });
-      
-      // Предлагаем открыть бота
-      setTimeout(() => {
-        openTelegramLink('https://t.me/Sheriff_AI_bot?startapp=1');
-      }, 1000);
-      return;
-    }
-
-    setIsSendingToTelegram(true);
-    hapticFeedback('medium');
-
-    try {
-      await apiClient.sendGeneratedToTelegram(generatedImageId);
-      toast.success('Отправлено в Telegram! Проверьте чат с ботом.');
-      if (isTelegramWebApp()) notificationFeedback('success');
-    } catch (err) {
-      console.error('Send to Telegram error:', err);
-      const error = err as { detail?: string; message?: string; status?: number };
-      
-      // Более понятные сообщения об ошибках
-      let msg = 'Не удалось отправить в Telegram';
-      if (error?.status === 401) {
-        msg = 'Ошибка авторизации. Перезапустите приложение в Telegram.';
-      } else if (error?.detail) {
-        msg = error.detail;
-      } else if (error?.message) {
-        msg = error.message;
-      }
-      
-      toast.error(msg);
-    } finally {
-      setIsSendingToTelegram(false);
     }
   };
 
@@ -918,7 +872,6 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                           generatedImageId={generatedImageId || undefined}
                           onDownload={handleDownload}
                           onTryAnother={resetFlow}
-                          onSendToTelegram={generatedImageId && user?.id ? handleSendToTelegram : undefined}
                         />
                       );
                     })()}

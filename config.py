@@ -14,7 +14,7 @@ class Config:
     """Конфигурация бота"""
     
     # App Version (для cache busting в Telegram WebApp)
-    APP_VERSION: str = "20250101_3"  # Формат: YYYYMMDD_N (меняй вручную при деплое фронта)
+    APP_VERSION: str = "20250101_4"  # Формат: YYYYMMDD_N (меняй вручную при деплое фронта)
     
     # Telegram
     TELEGRAM_TOKEN: str = os.getenv("TELEGRAM_TOKEN", "")

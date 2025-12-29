@@ -1,0 +1,97 @@
+╔═══════════════════════════════════════════════════════════════╗
+║       🚨 DOWNLOAD CHAT_ID FIX - БЫСТРЫЙ ДЕПЛОЙ              ║
+╚═══════════════════════════════════════════════════════════════╝
+
+📋 ПРОБЛЕМА:
+  • Кнопка "Скачать" не работает
+  • POST /api/telegram/download-to-chat → 500
+  • В логах: chat_id=None, validation errors for SendDocument
+
+✅ РЕШЕНИЕ:
+  • Исправлен ключ: telegram_user.get("user_id") вместо get("id")
+  • Добавлена проверка user_id перед отправкой
+  • Добавлена валидация chat_id
+  • Улучшена обработка ошибок (без утечки секретов)
+  • Добавлен fallback на blob download в фронтенде
+
+═══════════════════════════════════════════════════════════════
+
+🚀 ДЕПЛОЙ (WINDOWS POWERSHELL):
+
+# Вариант 1: Автоматический скрипт
+.\deploy_chat_id_fix.ps1
+
+# Вариант 2: Ручной деплой
+python -m py_compile web_app.py
+cd frontend
+npm run build
+tar -czf dist.tgz -C dist .
+cd ..
+scp web_app.py root@144.31.74.211:/tmp/web_app.py.chat_id_fix
+scp frontend/dist.tgz root@144.31.74.211:/tmp/
+
+ssh root@144.31.74.211
+cd /opt/iabarber.sheriff
+cp web_app.py web_app.py.backup_$(date +%Y%m%d_%H%M%S)
+cp -r frontend/dist frontend/dist.backup_$(date +%Y%m%d_%H%M%S)
+mv /tmp/web_app.py.chat_id_fix web_app.py
+rm -rf frontend/dist/*
+tar -xzf /tmp/dist.tgz -C frontend/dist/
+chown caddy:caddy web_app.py
+chmod 640 web_app.py
+python3 -m py_compile web_app.py
+systemctl restart barberai.service
+systemctl status barberai.service
+
+═══════════════════════════════════════════════════════════════
+
+✅ ПРОВЕРКА:
+
+1. Логи в реальном времени:
+   journalctl -u barberai.service -f | grep -i download-to-chat
+
+2. Тест из Telegram Mini App:
+   • Открыть Mini App
+   • Сгенерировать стрижку
+   • Нажать "Скачать"
+
+3. Ожидаемый результат:
+   • В логах: [download-to-chat] user_id=123456789 (НЕ None!)
+   • В логах: Successfully sent to user 123456789
+   • Файл приходит в Telegram чат
+   • Toast: "Файл отправлен в Telegram"
+
+4. Проверка ошибок:
+   # Не должно быть:
+   journalctl -u barberai.service -n 100 | grep "chat_id=None"
+   journalctl -u barberai.service -n 100 | grep "validation errors"
+
+   # Должно быть:
+   journalctl -u barberai.service -n 100 | grep "Successfully sent"
+
+═══════════════════════════════════════════════════════════════
+
+🔄 ОТКАТ (если нужно):
+
+ssh root@144.31.74.211
+cd /opt/iabarber.sheriff
+ls -lt web_app.py.backup_* | head -1
+ls -lt frontend/dist.backup_* | head -1
+cp web_app.py.backup_YYYYMMDD_HHMMSS web_app.py
+rm -rf frontend/dist
+mv frontend/dist.backup_YYYYMMDD_HHMMSS frontend/dist
+systemctl restart barberai.service
+
+═══════════════════════════════════════════════════════════════
+
+📝 ИЗМЕНЁННЫЕ ФАЙЛЫ:
+  • web_app.py (эндпоинт download-to-chat)
+  • frontend/src/lib/telegram.ts (функция downloadFile)
+
+📊 СТАТУС:
+  ✅ Синтаксис проверен: python -m py_compile web_app.py - OK
+  ✅ Frontend build: npm run build - OK
+  ✅ Готово к продакшену
+  ✅ Без утечек секретов
+
+═══════════════════════════════════════════════════════════════

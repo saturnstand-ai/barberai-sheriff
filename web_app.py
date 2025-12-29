@@ -13,7 +13,7 @@ import urllib.parse
 from typing import Optional, List, Dict, Literal
 from PIL import Image, ImageDraw, ImageFont
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Depends
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, JSONResponse
 from pydantic import BaseModel, Field
@@ -207,6 +207,29 @@ app.add_middleware(
 
 # Rate limiter для веб-запросов (30 секунд между запросами)
 web_rate_limiter = RateLimiter(seconds=config.RATE_LIMIT_SECONDS)
+
+# ============== Telegram Bot Instance ==============
+# Создаём глобальный экземпляр бота для отправки файлов в чат
+# Используется в эндпоинте /api/telegram/download-to-chat
+_telegram_bot = None
+
+def get_telegram_bot():
+    """
+    Ленивая инициализация Telegram бота.
+    Создаёт экземпляр только при первом вызове.
+    """
+    global _telegram_bot
+    if _telegram_bot is None:
+        from aiogram import Bot
+        from aiogram.client.default import DefaultBotProperties
+        from aiogram.enums import ParseMode
+        
+        _telegram_bot = Bot(
+            token=config.TELEGRAM_TOKEN,
+            default=DefaultBotProperties(parse_mode=ParseMode.HTML)
+        )
+        logger.info("Telegram bot instance created for web_app")
+    return _telegram_bot
 
 
 # ============== Telegram Auth Dependency ==============
@@ -2051,6 +2074,152 @@ async def download_generated_image(image_id: str):
             "Cache-Control": "no-store",  # Не кэшировать скачивания
         }
     )
+
+
+@app.post("/api/telegram/download-to-chat")
+async def download_to_telegram_chat(
+    request: Request,
+    telegram_user: Optional[dict] = Depends(require_telegram_user)
+):
+    """
+    Отправить сгенерированное изображение напрямую в чат пользователя в Telegram.
+    Используется для "скачивания" в Telegram WebView на мобильных устройствах.
+    
+    Body:
+        {
+            "image_id": "uuid-string"
+        }
+    
+    Returns:
+        {
+            "success": true,
+            "message": "Файл отправлен в Telegram"
+        }
+    """
+    logger.info(f"[download-to-chat] ===== REQUEST START =====")
+    
+    # Проверяем авторизацию
+    if not telegram_user:
+        logger.error(f"[download-to-chat] telegram_user is None - auth failed")
+        return JSONResponse(
+            status_code=401,
+            content={
+                "ok": False,
+                "error": "auth_required",
+                "message": "Open in Telegram and try again"
+            }
+        )
+    
+    # Извлекаем user_id (verify_init_data возвращает 'user_id', не 'id')
+    user_id = telegram_user.get("user_id")
+    if not user_id:
+        logger.error(f"[download-to-chat] user_id is None in telegram_user: {telegram_user.keys()}")
+        return JSONResponse(
+            status_code=401,
+            content={
+                "ok": False,
+                "error": "auth_required",
+                "message": "User ID not found. Please restart the app."
+            }
+        )
+    
+    logger.info(f"[download-to-chat] user_id={user_id}")
+    
+    # Парсим body
+    try:
+        body = await request.json()
+        image_id = body.get("image_id")
+    except Exception as e:
+        logger.error(f"[download-to-chat] Failed to parse body: {e}")
+        raise HTTPException(status_code=400, detail="Invalid request body")
+    
+    if not image_id:
+        raise HTTPException(status_code=400, detail="image_id is required")
+    
+    logger.info(f"[download-to-chat] image_id={image_id}")
+    
+    # Получаем изображение
+    image_bytes = generated_images_repo.get_image(image_id)
+    if not image_bytes:
+        logger.error(f"[download-to-chat] Image not found: {image_id}")
+        raise HTTPException(status_code=404, detail="Изображение не найдено")
+    
+    # Добавляем водяной знак
+    try:
+        watermarked_bytes = add_watermark_sheriff(image_bytes)
+    except Exception as e:
+        logger.error(f"[download-to-chat] Failed to add watermark: {e}")
+        watermarked_bytes = image_bytes
+    
+    # Отправляем в Telegram
+    try:
+        from datetime import datetime
+        now = datetime.now()
+        filename = f"SheriffAI_{now.strftime('%Y%m%d_%H%M%S')}.jpg"
+        
+        # Используем aiogram bot для отправки
+        from aiogram.types import BufferedInputFile
+        
+        input_file = BufferedInputFile(
+            file=watermarked_bytes,
+            filename=filename
+        )
+        
+        # Получаем экземпляр бота
+        bot = get_telegram_bot()
+        
+        # Проверяем что chat_id валиден перед отправкой
+        if not user_id or not isinstance(user_id, (int, str)):
+            logger.error(f"[download-to-chat] Invalid chat_id: {user_id} (type: {type(user_id)})")
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "ok": False,
+                    "error": "invalid_user_id",
+                    "message": "Invalid user ID"
+                }
+            )
+        
+        await bot.send_document(
+            chat_id=user_id,
+            document=input_file,
+            caption="✂️ Ваша стрижка от Sheriff AI\n\n📍 Записаться: https://n1689603.yclients.com/"
+        )
+        
+        logger.info(f"[download-to-chat] Successfully sent to user {user_id}")
+        
+        return JSONResponse(
+            status_code=200,
+            content={
+                "ok": True,
+                "success": True,
+                "message": "Файл отправлен в Telegram"
+            }
+        )
+        
+    except Exception as e:
+        error_msg = str(e)
+        logger.error(f"[download-to-chat] Failed to send to Telegram: {error_msg}")
+        
+        # Не раскрываем внутренние детали (токены, chat_id и т.д.)
+        safe_error = "Failed to send file to Telegram"
+        if "chat not found" in error_msg.lower():
+            safe_error = "Chat not found. Please restart the app."
+        elif "bot was blocked" in error_msg.lower():
+            safe_error = "Bot was blocked. Please unblock @Sheriff_AI_bot"
+        elif "forbidden" in error_msg.lower():
+            safe_error = "Access denied. Please restart the app."
+        
+        return JSONResponse(
+            status_code=502,
+            content={
+                "ok": False,
+                "error": "telegram_send_failed",
+                "message": safe_error
+            }
+        )
+    finally:
+        logger.info(f"[download-to-chat] ===== REQUEST END =====")
 
 
 @app.get("/api/telegram/whoami")

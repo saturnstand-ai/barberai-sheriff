@@ -1,0 +1,75 @@
+╔═══════════════════════════════════════════════════════════════╗
+║          🚨 КРИТИЧНЫЕ PROD-ФИКСЫ - БЫСТРЫЙ ДЕПЛОЙ           ║
+╚═══════════════════════════════════════════════════════════════╝
+
+📋 ПРОБЛЕМЫ:
+  1. NameError: name 'Request' is not defined (строка ~2058)
+  2. NameError: name 'bot' is not defined (download-to-chat)
+
+✅ РЕШЕНИЯ:
+  1. Добавлен импорт Request из FastAPI
+  2. Добавлена функция get_telegram_bot() для ленивой инициализации
+
+═══════════════════════════════════════════════════════════════
+
+🚀 ДЕПЛОЙ (WINDOWS POWERSHELL):
+
+# Вариант 1: Автоматический скрипт
+.\deploy_critical_prod_fixes.ps1
+
+# Вариант 2: Ручной деплой
+python -m py_compile web_app.py
+scp web_app.py root@144.31.74.211:/tmp/web_app.py.critical_fix
+
+ssh root@144.31.74.211
+cd /opt/iabarber.sheriff
+cp web_app.py web_app.py.backup_$(date +%Y%m%d_%H%M%S)
+mv /tmp/web_app.py.critical_fix web_app.py
+chown caddy:caddy web_app.py
+chmod 640 web_app.py
+python3 -m py_compile web_app.py
+systemctl restart barberai.service
+systemctl status barberai.service
+
+═══════════════════════════════════════════════════════════════
+
+✅ ПРОВЕРКА:
+
+1. Сервис запущен:
+   systemctl status barberai.service
+   # Active: active (running)
+
+2. API доступен:
+   curl https://sheriff24.ru/api/telegram/whoami
+   # Не должно быть 502
+
+3. Логи чистые:
+   journalctl -u barberai.service -n 50 --no-pager
+   # Нет "NameError"
+
+4. Download работает:
+   # Открыть Mini App → Сгенерировать → Нажать "Скачать"
+   # Файл должен прийти в чат
+
+═══════════════════════════════════════════════════════════════
+
+🔄 ОТКАТ (если нужно):
+
+ssh root@144.31.74.211
+cd /opt/iabarber.sheriff
+ls -lt web_app.py.backup_*
+cp web_app.py.backup_YYYYMMDD_HHMMSS web_app.py
+systemctl restart barberai.service
+
+═══════════════════════════════════════════════════════════════
+
+📝 ИЗМЕНЁННЫЕ ФАЙЛЫ:
+  • web_app.py (3 изменения)
+
+📊 СТАТУС:
+  ✅ Синтаксис проверен: python -m py_compile web_app.py - OK
+  ✅ Готово к продакшену
+  ✅ Без утечек секретов
+  ✅ Минимальные изменения
+
+═══════════════════════════════════════════════════════════════
