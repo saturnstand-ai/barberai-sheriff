@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
+import { compressImage, getImageDimensions, isValidImageType } from '../utils/imageCompression';
+import toast from 'react-hot-toast';
 
 interface PhotoUploaderProps {
   onPhotoSelect: (file: File | null) => void;
@@ -12,10 +14,65 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [isCompressing, setIsCompressing] = useState(false);
 
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const resetInput = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) onPhotoSelect(file);
+    resetInput(); // allow re-uploading the same file
+    if (file) {
+      await processFile(file);
+    }
+  };
+
+  const processFile = async (file: File) => {
+    // Reset previous state before new upload
+    onPhotoSelect(null);
+    setIsCompressing(false);
+
+    if (!isValidImageType(file)) {
+      toast.error('📷 Это не изображение. Выберите фото в формате JPG или PNG.');
+      return;
+    }
+
+    // Validate dimensions for too-small photos
+    try {
+      const { width, height } = await getImageDimensions(file);
+      if (width < 400 || height < 400) {
+        toast.error('📐 Фото слишком маленькое для обработки. Выберите более чёткое изображение.');
+        return;
+      }
+    } catch (error) {
+      console.error('Dimension check failed:', error);
+      toast.error('📷 Не удалось подготовить фото. Попробуйте другое изображение.');
+      return;
+    }
+
+    setIsCompressing(true);
+    try {
+      const compressedFile = await compressImage(file);
+      const newFile = new File(
+        [compressedFile],
+        `photo_${Date.now()}.jpg`,
+        {
+          type: compressedFile.type || 'image/jpeg',
+          lastModified: Date.now(),
+        }
+      );
+      onPhotoSelect(newFile);
+      resetInput();
+    } catch (error) {
+      console.error('Compression failed:', error);
+      toast.error('📷 Не удалось подготовить фото. Попробуйте другое изображение.');
+      onPhotoSelect(null);
+    } finally {
+      setIsCompressing(false);
+    }
   };
 
   const startDrag = (event: React.DragEvent) => {
@@ -28,12 +85,24 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
     }
   };
 
-  const handleDrop = (event: React.DragEvent) => {
+  const handleDrop = async (event: React.DragEvent) => {
     event.preventDefault();
     event.stopPropagation();
     setDragActive(false);
     const file = event.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) onPhotoSelect(file);
+    resetInput();
+    onPhotoSelect(null);
+    setIsCompressing(false);
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('📷 Это не изображение. Выберите фото в формате JPG или PNG.');
+      return;
+    }
+
+    if (file) {
+      await processFile(file);
+    }
   };
 
   const clearPhoto = () => {
@@ -51,7 +120,20 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
         className="hidden"
       />
 
-      {preview ? (
+      {isCompressing ? (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="rounded-[28px] border-2 border-dashed border-amber-400/50 bg-amber-400/5 p-8 text-center"
+        >
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-16 h-16 rounded-full bg-amber-400/20 flex items-center justify-center">
+              <div className="w-8 h-8 border-3 border-amber-400 border-t-transparent rounded-full animate-spin" />
+            </div>
+            <p className="text-sm text-amber-300">Оптимизация фото...</p>
+          </div>
+        </motion.div>
+      ) : preview ? (
         <motion.div
           initial={{ opacity: 0.8, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -94,9 +176,6 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
               📸
             </div>
             <h4 className="text-lg font-semibold text-white">Загрузите селфи</h4>
-            <p className="text-sm text-white/60">
-              Хорошо освещённое фото, без шапки/очков. Можно перетащить файл сюда.
-            </p>
           </div>
         </motion.div>
       )}

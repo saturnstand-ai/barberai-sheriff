@@ -1,5 +1,6 @@
 import { useEffect, Suspense, lazy } from 'react';
 import { Toaster } from 'react-hot-toast';
+import { ErrorBoundary } from './components/ErrorBoundary';
 // Lazy load MainAppPage for better initial load
 const MainAppPage = lazy(() => import('./pages/MainAppPage').then(m => ({ default: m.MainAppPage })));
 import { BRAND } from './config/brand';
@@ -85,9 +86,11 @@ function AppContent() {
 
 function App() {
   return (
-    <LiteModeProvider>
-      <AppContent />
-    </LiteModeProvider>
+    <ErrorBoundary>
+      <LiteModeProvider>
+        <AppContent />
+      </LiteModeProvider>
+    </ErrorBoundary>
   );
 }
 

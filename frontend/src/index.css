@@ -60,16 +60,28 @@
 }
 
 /* === BASE STYLES === */
+html {
+  /* Support for dynamic viewport height on mobile */
+  height: 100%;
+  height: 100dvh;
+}
+
 body {
-  @apply min-h-screen font-sans antialiased;
+  @apply font-sans antialiased;
+  min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--bg);
   color: var(--text-primary);
   overflow-x: hidden;
   font-family: var(--font-body);
+  /* iOS safe area support */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 #root {
-  @apply min-h-screen flex flex-col;
+  @apply flex flex-col;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* === GRADIENT BACKGROUNDS === */
@@ -225,6 +237,34 @@ body {
 .btn-secondary:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* === MOBILE SAFE AREA === */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 12px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* GPU Accelerated Fixed Positioning */
+.fixed-gpu {
+  position: fixed;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: transform;
+}
+
+/* Fix for mobile fixed positioning (legacy) */
+.fixed {
+  position: fixed;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 /* === SCROLLBAR === */
@@ -607,6 +647,11 @@ textarea::placeholder {
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   position: relative;
+}
+
+/* Безопасный padding для нижнего navbar и fixed CTA */
+.pb-content-safe {
+  padding-bottom: calc(var(--bottom-nav-h, 84px) + env(safe-area-inset-bottom, 20px) + 20px);
 }
 
 /* Безопасный padding для нижнего navbar */

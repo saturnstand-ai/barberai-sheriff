@@ -98,9 +98,6 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
               exit={{ opacity: 0, scale: 0.8 }}
               className="flex justify-center"
             >
-              <div className="px-4 py-2 rounded-full bg-amber-400 text-black text-sm font-semibold shadow-lg">
-                ✂️ Два ракурса готовы!
-              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -271,10 +268,6 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
           </motion.div>
         </div>
 
-        <div className="text-center text-xs text-white/60">
-          Удерживай палец/курсор на изображении, чтобы увидеть оригинал
-        </div>
-
         {/* Кнопки действий */}
         <div className="space-y-3">
           {/* Кнопка скачать - теперь на всю ширину */}
@@ -319,21 +312,28 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
         >
           {resultImage ? (
             <>
-              <img
-                src={showOriginal && originalImage ? originalImage : resultImage}
-                alt={showOriginal ? "Оригинал" : "Результат"}
-                className="w-full h-full object-contain rounded-2xl"
-                style={{ maxHeight: '65vh' }}
-                loading="eager"
-                decoding="sync"
-                onLoad={() => {
-                  console.log('[ResultComparison] Image loaded:', showOriginal ? 'original' : 'result');
-                }}
-                onError={(e) => {
-                  const img = e.target as HTMLImageElement;
-                  console.error('[ResultComparison] Image load error:', img.src.substring(0, 100));
-                }}
-              />
+              <AnimatePresence mode="wait">
+                <motion.img
+                  key={showOriginal ? 'single-original' : 'single-result'}
+                  src={showOriginal && originalImage ? originalImage : resultImage}
+                  alt={showOriginal ? "Оригинал" : "Результат"}
+                  className="w-full h-full object-contain rounded-2xl"
+                  style={{ maxHeight: '65vh' }}
+                  loading="eager"
+                  decoding="sync"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.25, ease: "easeOut" }}
+                  onLoad={() => {
+                    console.log('[ResultComparison] Image loaded:', showOriginal ? 'original' : 'result');
+                  }}
+                  onError={(e) => {
+                    const img = e.target as HTMLImageElement;
+                    console.error('[ResultComparison] Image load error:', img.src.substring(0, 100));
+                  }}
+                />
+              </AnimatePresence>
               {/* Overlay для hold-to-compare */}
               {originalImage && (
                 <div
@@ -376,11 +376,16 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
               {/* Badge показывающий BEFORE/AFTER */}
               {originalImage && (
                 <div className="absolute top-3 right-3 z-20 pointer-events-none">
-                  <span className={`px-2 py-1 rounded-full text-xs font-semibold shadow-lg ${
-                    showOriginal ? 'bg-white/80 text-black' : 'bg-black/60 text-white'
-                  }`}>
+                  <motion.span 
+                    key={showOriginal ? 'badge-before' : 'badge-after'}
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className={`px-2 py-1 rounded-full text-xs font-semibold shadow-lg ${
+                      showOriginal ? 'bg-white/80 text-black' : 'bg-black/60 text-white'
+                    }`}
+                  >
                     {showOriginal ? 'ДО' : 'ПОСЛЕ'}
-                  </span>
+                  </motion.span>
                 </div>
               )}
             </>
@@ -390,11 +395,6 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
         </div>
         
         {/* Подсказка для сравнения */}
-        {originalImage && (
-          <p className="mt-2 text-xs text-white/50 text-center">
-            Удерживайте для сравнения с оригиналом
-          </p>
-        )}
       </div>
 
       {/* Кнопки действий - всегда видны */}

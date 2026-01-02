@@ -47,9 +47,11 @@ const QUESTIONS = [
     id: 'sides_style',
     label: 'Как стричь бока и затылок?',
     options: [
-      { value: 'skin', label: 'В ноль / skin fade', icon: '🪒' },
-      { value: 'short_fade', label: 'Коротко (low/mid fade)', icon: '📐' },
-      { value: 'taper', label: 'Не слишком коротко (taper/ножницы)', icon: '✂️' },
+      { value: 'skin', label: 'Очень коротко (в ноль / Skin Fade)', icon: '🪒' },
+      { value: 'short_fade', label: 'Коротко (низкий/средний фейд)', icon: '📐' },
+      { value: 'medium', label: 'Средняя длина (без «в ноль»)', icon: '✂️' },
+      { value: 'long_sides', label: 'Длинно по бокам (ножницы, мягкий переход)', icon: '💈' },
+      { value: 'natural', label: 'Максимально натурально (без фейда, всё ровно)', icon: '🌿' },
     ],
   },
   {

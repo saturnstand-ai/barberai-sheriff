@@ -1,0 +1,79 @@
+﻿import React, { useState, useEffect } from 'react';
+
+interface LoaderProps {
+  text?: string;
+  styleTitle?: string;
+}
+
+/**
+ * Honest generation status messages based on actual elapsed time
+ * No fake progress bars - just real, transparent feedback
+ */
+const getStatusMessage = (seconds: number): string => {
+  if (seconds < 3) return 'Фото получено';
+  if (seconds < 8) return 'В очереди...';
+  if (seconds < 25) return 'Обработка (20 сек)';
+  if (seconds < 45) return 'Почти готово...';
+  return 'Финализация...';
+};
+
+export const Loader: React.FC<LoaderProps> = ({
+  text = 'AI подбирает стрижку',
+  styleTitle,
+}) => {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    // Update elapsed time every second
+    const timeInterval = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+
+    return () => {
+      clearInterval(timeInterval);
+    };
+  }, []);
+
+  // Форматируем время
+  const formatTime = (seconds: number) => {
+    if (seconds < 60) return ${seconds} сек.;
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return ${mins}:;
+  };
+
+  return (
+    <div className="flex flex-col items-center justify-center py-12 space-y-6">
+      <div className="loader-3d" />
+      <div className="text-center space-y-3">
+        <p className="text-white font-semibold text-lg">{text}</p>
+        {styleTitle && (
+          <p className="text-accent text-sm font-medium">
+            Стиль: {styleTitle}
+          </p>
+        )}
+        
+        {/* Honest status indicator */}
+        <div className="mt-4 px-4 py-2 rounded-full bg-white/5 border border-white/10 inline-block">
+          <p className="text-sm text-white/90 font-medium">
+            {getStatusMessage(elapsedSeconds)}
+          </p>
+        </div>
+
+        <div className="mt-4 space-y-1">
+          <p className="text-[11px] text-white/60">
+             {formatTime(elapsedSeconds)}
+          </p>
+          <p className="text-[10px] text-white/40">
+            Обычное время: 1530 сек. Не закрывайте приложение.
+          </p>
+          {elapsedSeconds > 40 && (
+            <p className="text-[10px] text-amber-400/80 animate-pulse">
+              Сервер загружен. Ваш запрос обрабатывается...
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

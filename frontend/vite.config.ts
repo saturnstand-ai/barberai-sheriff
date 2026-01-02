@@ -5,6 +5,9 @@ import react from '@vitejs/plugin-react';
 // Sheriff Barbershop - Фронтенд на порту 3002, бекенд на порту 8000
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  // Auto-generated build version for cache busting (updates on each build)
+  const buildVersion = env.VITE_BUILD_VERSION || Date.now().toString();
+  process.env.VITE_BUILD_VERSION = buildVersion;
   
   // Порт API бекенда из env или по умолчанию 8000 (main_combined.py использует 8000)
   const apiPort = env.VITE_API_PORT || '8000';

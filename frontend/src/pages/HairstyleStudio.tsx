@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { apiClient } from '../api/client';
@@ -15,6 +14,7 @@ import { PhotoUploader } from '../components/PhotoUploader';
 import { ResultComparison } from '../components/ResultComparison';
 import { Loader } from '../components/Loader';
 import { ErrorBanner } from '../components/ErrorBanner';
+import { PrivacyPolicy } from '../components/PrivacyPolicy';
 import { HairQuizPage } from './HairQuizPage';
 import { ChatInputBar } from '../components/ChatInputBar';
 import { BarbershopElements } from '../components/BarbershopElements';
@@ -30,10 +30,6 @@ type StyleSource = 'catalog' | 'custom' | 'reference';
 
 // Быстрые пресеты для Sheriff
 const QUICK_STYLES = HAIRSTYLE_CONFIGS.filter(h => QUICK_STYLE_IDS.includes(h.id));
-
-const HARD_ERROR_MESSAGE = `Модель не смогла обработать это фото.
-Попробуй другое фото: лицо крупнее, без шапки/очков и сильных бликов,
-или выбери другой стиль/референс.`;
 
 // --- COMPONENT ---
 
@@ -83,6 +79,10 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
 
   // Quiz
   const [showQuiz, setShowQuiz] = useState(false);
+
+  // Privacy Consent - простой чекбокс
+  const [privacyChecked, setPrivacyChecked] = useState(false);
+  const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false);
 
   const user = getTelegramUser();
 
@@ -222,6 +222,11 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
     hapticFeedback('medium');
   }, []);
 
+  // Privacy Consent Handler - просто закрытие модалки
+  const handleClosePrivacyPolicy = () => {
+    setShowPrivacyPolicy(false);
+  };
+
   // Photo Handlers
   const handlePhotoUpload = useCallback((file: File | null, type: 'single' | 'front' | 'profile') => {
     if (!file) {
@@ -259,6 +264,12 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
 
   // MAIN ACTION: Try Hairstyle
   const handleTryHairstyle = async () => {
+    // Проверка чекбокса согласия - кнопка должна быть disabled, но на всякий случай
+    if (!privacyChecked) {
+      toast.error('Необходимо согласие с обработкой персональных данных');
+      return;
+    }
+
     if (isDualView) {
       if (!frontPhotoFile || !profilePhotoFile) {
         toast.error('Загрузите оба фото (анфас и профиль)');
@@ -339,24 +350,38 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
       console.error('Try Hairstyle Error:', err);
 
       const error = err as { detail?: string; message?: string; status?: number; code?: string };
-      const msg: string =
-        (typeof err === 'string' && err) ||
-        (typeof error?.detail === 'string' && error.detail) ||
-        (typeof error?.message === 'string' && error.message) ||
-        'Что-то пошло не так при генерации причёски. Попробуйте ещё раз.';
-
       const status = typeof error?.status === 'number' ? error.status : undefined;
       const code = typeof error?.code === 'string' ? error.code : undefined;
+      const msg = (typeof error?.message === 'string' && error.message) || '';
 
-      let displayMsg = msg;
+      let displayMsg = '';
       let displayTone: 'hard' | 'soft' = 'soft';
 
-      if (status === 504 || code === 'timeout' || msg.includes('Сервер генерации не успел ответить') || msg.includes('timeout') || code === 'ECONNABORTED') {
-        displayMsg = 'Кажется, сервер отвечает дольше обычного. Попробуйте ещё раз или выберите другой стиль.';
+      // Premium error mapping based on HTTP status and error codes
+      if (status === 429) {
+        // Rate limit / too many requests
+        displayMsg = '⏳ Фото уже обрабатывается.\nПожалуйста, подождите 20–30 секунд.';
         displayTone = 'soft';
-      } else if (msg.includes('500') || status === 500) {
-        displayMsg = HARD_ERROR_MESSAGE;
-        displayTone = 'hard';
+      } else if (status === 422 || status === 400 || code === 'bad_photo') {
+        // Invalid image / face not detected
+        displayMsg = '📷 Не удалось распознать лицо на фото.\n\nПопробуйте:\n• хорошее освещение\n• лицо прямо\n• без фильтров';
+        displayTone = 'soft';
+      } else if (isDualView && (!frontPhotoFile || !profilePhotoFile)) {
+        // Dual view mode but missing photos
+        displayMsg = '📸 Для режима «Два ракурса» необходимо загрузить два фото.';
+        displayTone = 'soft';
+      } else if (status === 504 || code === 'timeout' || msg.includes('timeout') || code === 'ECONNABORTED') {
+        // Timeout
+        displayMsg = '🤖 Сервис временно перегружен.\nПопробуйте ещё раз через минуту.';
+        displayTone = 'soft';
+      } else if (status === 500 || status === 503 || msg.includes('500')) {
+        // Server error / service unavailable
+        displayMsg = '🤖 Сервис временно перегружен.\nПопробуйте ещё раз через минуту.';
+        displayTone = 'soft';
+      } else {
+        // Fallback for unknown errors
+        displayMsg = '⚠️ Что-то пошло не так.\nПопробуйте ещё раз чуть позже.';
+        displayTone = 'soft';
       }
 
       setErrorDetails({ message: displayMsg, tone: displayTone });
@@ -448,25 +473,13 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
   }
 
   return (
-    <>
-      {/* CTA Button via Portal - outside transform/filter parents for Android WebView */}
-      <StudioCTAPortal
-        step={step}
-        selectedStyleId={selectedStyleId}
-        styleSource={styleSource}
-        referenceFile={referenceFile}
-        isLoading={isLoading}
-        onStyleNext={handleNextStep}
-        onPhotoSubmit={handleTryHairstyle}
-      />
-      
-    <div className="flex flex-col min-h-0 relative">
+    <div className="flex flex-col min-h-0 relative" style={{ touchAction: 'pan-y' }}>
       <BarbershopElements />
       
       {/* Background is now global in App.tsx */}
 
       {/* Stepper Header */}
-      <div className="relative z-10 flex items-center justify-between mb-6 px-2">
+      <div className="relative z-10 flex items-center justify-between mb-6 px-2" style={{ touchAction: 'pan-y' }}>
         {onBack && (
           <motion.button 
             whileHover={{ x: -2 }}
@@ -498,7 +511,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
       </div>
 
       {/* Content Area - убираем вложенный скролл, скролл идёт через главный app-scroll-container */}
-      <div className="relative z-10 flex-1 min-h-0 pb-32">
+      <div className="relative z-10 flex-1 min-h-0 pb-48">
         <AnimatePresence mode="wait">
 
           {/* STEP 1: STYLE */}
@@ -512,8 +525,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
               style={{ touchAction: 'pan-y' }}
             >
               <div className="text-xs text-sheriff-accent uppercase tracking-wider mb-1">Шаг 1</div>
-              <h2 className="text-2xl font-bold text-white mb-1">Выберите стиль</h2>
-              <p className="text-sm text-sheriff-text-secondary mb-6">Какую стрижку будем примерять?</p>
+              <h2 className="text-2xl font-bold text-white mb-6">Выберите стиль</h2>
 
               {/* Source Tabs */}
               <div className="flex p-1 bg-sheriff-bg-elevated rounded-full mb-6 border border-sheriff-border">
@@ -556,6 +568,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                       ))}
                     </div>
                   </div>
+
 
                   <div>
                     <h3 className="text-sm font-bold text-white mb-3">Все модели</h3>
@@ -609,18 +622,14 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                       )}
                     </div>
                   </div>
+                  
+                  <div className="h-12" />
                 </div>
               )}
 
               {/* CUSTOM CONTENT */}
               {styleSource === 'custom' && (
                 <div className="space-y-4">
-                  <GlowCard glowColor="gold" customSize>
-                    <p className="text-xs text-sheriff-muted italic">
-                      "Хочу кроп с короткими боками, как у Томаса Шелби, но чуть длиннее сверху..."
-                    </p>
-                  </GlowCard>
-
                   <ChatInputBar
                     value={customDescription}
                     onChange={setCustomDescription}
@@ -629,24 +638,47 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                     maxRows={6}
                   />
 
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    {['Плавный переход', 'Больше объёма', 'Аккуратный контур', 'Текстурный верх'].map((chip) => (
+                  <div className="flex flex-wrap gap-2 mt-4">
+                    <span className="w-full text-xs text-sheriff-muted uppercase tracking-wider mb-1">Примеры для вдохновения:</span>
+                    {[
+                      { label: 'Как у Томаса Шелби', prompt: 'стрижка как у Томаса Шелби, короткие виски, текстурный верх' },
+                      { label: 'Как у Джейсона Стейтема', prompt: 'стрижка как у Джейсона Стейтема, очень коротко, брутально' },
+                      { label: 'Как у Брэда Питта (Fury)', prompt: 'стрижка как у Брэда Питта в фильме Ярость, сликбэк, выбритые виски' },
+                      { label: 'Текстурный кроп', prompt: 'текстурный кроп, рваная челка, фейд' }
+                    ].map((item) => (
                       <motion.button
-                        key={chip}
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        onClick={() => setCustomDescription(prev => prev ? `${prev}, ${chip.toLowerCase()}` : chip)}
-                        className="px-3 py-1.5 rounded-full bg-white/5 border border-sheriff-border text-xs text-sheriff-text-secondary hover:bg-white/10 hover:border-sheriff-border-hover transition-all duration-200"
+                        key={item.label}
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => setCustomDescription(item.prompt)}
+                        className="px-3 py-2 rounded-xl bg-white/5 border border-sheriff-border text-xs text-sheriff-text-secondary hover:bg-white/10 hover:border-sheriff-accent/30 hover:text-white transition-all text-left"
                       >
-                        {chip}
+                        {item.label}
                       </motion.button>
                     ))}
                   </div>
 
-                  <p className="text-xs text-sheriff-muted flex items-center gap-2 justify-between px-2">
-                    <span>💡 Чем детальнее, тем лучше.</span>
-                    <span>{customDescription.length}/280</span>
-                  </p>
+                  {/* Inline CTA for Custom */}
+                  <AnimatePresence>
+                    {customDescription.trim().length >= 3 && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 10 }}
+                        transition={{ duration: 0.3, ease: "easeOut" }}
+                        className="mt-8 mb-8"
+                      >
+                        <button
+                          onClick={handleNextStep}
+                          className="w-full bg-[#d4af37] text-black font-bold text-lg py-4 rounded-2xl hover:bg-[#c7a531] active:scale-[0.98] transition-all duration-150"
+                        >
+                          Далее: Загрузить фото →
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <div className="h-12" />
                 </div>
               )}
 
@@ -664,7 +696,6 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                       <div className="py-8">
                         <div className="text-4xl mb-2">🖼️</div>
                         <p className="text-sm font-medium text-white">Загрузить фото стрижки</p>
-                        <p className="text-xs text-sheriff-muted mt-1">Мы перенесём этот стиль на вас</p>
                       </div>
                     )}
                   </motion.div>
@@ -677,10 +708,29 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                       placeholder="Уточнения (опционально)..."
                       maxRows={4}
                     />
-                    <p className="text-[10px] text-sheriff-muted px-2">
-                      * Описание не обязательно. Можно добавить пожелания вроде «чуть короче виски».
-                    </p>
                   </div>
+
+                  {/* Inline CTA for Reference */}
+                  <AnimatePresence>
+                    {referenceFile && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 10 }}
+                        transition={{ duration: 0.3, ease: "easeOut" }}
+                        className="mt-8 mb-8"
+                      >
+                        <button
+                          onClick={handleNextStep}
+                          className="w-full bg-[#d4af37] text-black font-bold text-lg py-4 rounded-2xl hover:bg-[#c7a531] active:scale-[0.98] transition-all duration-150"
+                        >
+                          Далее: Загрузить фото →
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  
+                  <div className="h-12" />
                 </div>
               )}
             </motion.div>
@@ -698,9 +748,10 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
             >
               <div className="text-xs text-sheriff-accent uppercase tracking-wider mb-1">Шаг 2</div>
               <h2 className="text-2xl font-bold text-white mb-1">Загрузите фото</h2>
-              <p className="text-sm text-sheriff-text-secondary mb-6">Хорошее освещение, лицо прямо</p>
+              <div className="mb-6" />
 
-              <GlowCard glowColor="gold" customSize className="mb-4">
+
+              <GlowCard glowColor="gold" customSize className="mb-6">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-white">Режим "Два ракурса"</span>
                   <motion.button
@@ -719,21 +770,18 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
 
               {isDualView ? (
                 <div className="space-y-4">
-                  <div className="bg-sheriff-accent/10 border border-sheriff-accent/20 p-3 rounded-2xl text-xs text-sheriff-accent mb-2">
-                    ℹ️ Для двух ракурсов нужно чёткое фото анфас и профиль.
-                  </div>
                   <div>
-                    <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Фото анфас (Спереди)</label>
+                    <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Анфас</label>
                     <PhotoUploader preview={frontPhotoPreview} onPhotoSelect={(f) => handlePhotoUpload(f, 'front')} />
                   </div>
                   <div>
-                    <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Фото профиль (Сбоку)</label>
+                    <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Профиль</label>
                     <PhotoUploader preview={profilePhotoPreview} onPhotoSelect={(f) => handlePhotoUpload(f, 'profile')} />
                   </div>
                 </div>
               ) : (
                 <div>
-                  <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Ваше селфи</label>
+                  <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Ваше фото</label>
                   <PhotoUploader preview={photoPreview} onPhotoSelect={(f) => handlePhotoUpload(f, 'single')} />
                 </div>
               )}
@@ -798,7 +846,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                       <textarea
                         value={userWish}
                         onChange={(e) => setUserWish(e.target.value.slice(0, 300))}
-                        placeholder="Например: чуть короче чёлку, больше объёма сверху…"
+                        placeholder="Опишите пожелания"
                         maxLength={300}
                         rows={2}
                         className="w-full px-4 py-3 rounded-xl bg-sheriff-bg-elevated border border-sheriff-border text-white text-sm placeholder-sheriff-text-secondary focus:outline-none focus:border-sheriff-accent focus:ring-2 focus:ring-sheriff-accent/20 transition-all resize-none"
@@ -810,6 +858,37 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                   </div>
                 );
               })()}
+
+              {/* Privacy Consent - Inline */}
+              {(isDualView ? (frontPhotoFile && profilePhotoFile) : photoFile) && (
+                <div className="mt-8 mb-4">
+                  <PrivacyConsent
+                    checked={privacyChecked}
+                    onChange={setPrivacyChecked}
+                    onShowPolicy={() => setShowPrivacyPolicy(true)}
+                  />
+                </div>
+              )}
+
+              {/* Static Inline CTA for Step 2 */}
+              {(isDualView ? (frontPhotoFile && profilePhotoFile) : photoFile) && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3, ease: "easeOut" }}
+                  className="mt-4 mb-8"
+                >
+                  <button
+                    onClick={handleTryHairstyle}
+                    disabled={!privacyChecked || isLoading}
+                    className="w-full bg-[#d4af37] text-black font-bold text-lg py-4 rounded-2xl hover:bg-[#c7a531] active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isLoading ? 'Генерирую...' : '✨ Примерить стрижку'}
+                  </button>
+                </motion.div>
+              )}
+
+              <div className="h-12" />
             </motion.div>
           )}
 
@@ -877,10 +956,6 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                     })()}
                   </GlowCard>
 
-                  <p className="text-center text-xs text-sheriff-muted px-4">
-                    Если результат не нравится — попробуйте другой стиль или загрузите фото с лучшим освещением
-                  </p>
-
                   <div className="flex gap-3">
                     <motion.button
                       onClick={resetFlow}
@@ -918,63 +993,69 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
           <div>CTA: {step !== 'processing' && step !== 'result' && ((step === 'photo') || (step === 'style' && (selectedStyleId || styleSource !== 'catalog' || referenceFile))) ? 'VISIBLE' : 'HIDDEN'}</div>
         </div>
       )}
-    </div>
-    </>
-  );
-};
 
-// CTA Button Portal - rendered outside component tree to avoid transform/filter issues in Android WebView
-const StudioCTAPortal: React.FC<{
-  step: string;
-  selectedStyleId: string | null;
-  styleSource: string;
-  referenceFile: File | null;
-  isLoading: boolean;
-  onStyleNext: () => void;
-  onPhotoSubmit: () => void;
-}> = ({ step, selectedStyleId, styleSource, referenceFile, isLoading, onStyleNext, onPhotoSubmit }) => {
-  const [mounted, setMounted] = useState(false);
-  
-  useEffect(() => {
-    setMounted(true);
-    return () => setMounted(false);
-  }, []);
+      {/* Privacy Policy Modal */}
+      {showPrivacyPolicy && (
+        <PrivacyPolicy onClose={handleClosePrivacyPolicy} />
+      )}
 
-  // Condition: show CTA on step 1 when style selected (or custom/reference mode), or on step 2
-  const canProceed = selectedStyleId || styleSource !== 'catalog' || !!referenceFile;
-  const shouldShow = step !== 'processing' && step !== 'result' && ((step === 'photo') || (step === 'style' && canProceed));
-
-  if (!mounted || !shouldShow) return null;
-
-  const portalContent = (
-    <AnimatePresence>
-      <motion.div 
-        key="studio-cta"
-        initial={{ y: 100, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 100, opacity: 0 }}
-        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="fixed left-0 right-0 z-[9998] px-4"
-        style={{ 
-          bottom: 'calc(var(--bottom-nav-h, 84px) + env(safe-area-inset-bottom, 0px) + 1rem)',
-          touchAction: 'pan-y',
-          pointerEvents: 'none'
-        }}
-      >
-        <div style={{ pointerEvents: 'auto' }}>
-          <ShatterButton
-            shatterColor="#d4af37"
-            className="w-full"
-            onClick={step === 'style' ? onStyleNext : onPhotoSubmit}
-            disabled={isLoading}
+      {/* Catalog CTA - Fixed above bottom tab bar */}
+      <AnimatePresence>
+        {step === 'style' && styleSource === 'catalog' && selectedStyleId && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            transition={{ duration: 0.3, ease: "easeOut" }}
+            className="fixed left-0 right-0 z-[60] px-4"
+            style={{
+              bottom: 'calc(var(--bottom-nav-h, 84px) + env(safe-area-inset-bottom, 0px))',
+            }}
           >
-            {step === 'style' ? 'Далее: Загрузить фото →' : (isLoading ? 'Генерирую...' : '✨ Примерить стрижку')}
-          </ShatterButton>
-        </div>
-      </motion.div>
-    </AnimatePresence>
+            <div className="mx-auto max-w-md w-full pb-3">
+              <button
+                onClick={handleNextStep}
+                className="w-full bg-[#d4af37] text-black font-bold text-lg py-4 rounded-2xl hover:bg-[#c7a531] active:scale-[0.98] transition-all duration-150"
+              >
+                Далее: Загрузить фото →
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
-
-  // Portal to document.body to escape any transform/filter parents
-  return createPortal(portalContent, document.body);
 };
+
+// Privacy Consent Component - Premium Separate Block
+const PrivacyConsent: React.FC<{
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  onShowPolicy: () => void;
+}> = ({ checked, onChange, onShowPolicy }) => {
+  return (
+    <div className="mx-4 mb-3 p-4 rounded-2xl bg-[#121212] border border-white/5 shadow-xl flex items-center gap-4 animate-in slide-in-from-bottom-2 fade-in duration-300">
+      <input
+        type="checkbox"
+        id="privacy-consent-checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="w-5 h-5 rounded border-white/20 bg-white/5 text-[#d4af37] focus:ring-0 focus:ring-offset-0 cursor-pointer transition-all"
+        style={{ accentColor: '#d4af37' }}
+      />
+      <label htmlFor="privacy-consent-checkbox" className="text-sm text-white/70 font-medium cursor-pointer select-none flex-1">
+        Даю согласие на обработку{' '}
+        <span
+          onClick={(e) => {
+            e.preventDefault();
+            onShowPolicy();
+          }}
+          className="text-white hover:text-[#d4af37] underline decoration-white/30 underline-offset-4 transition-colors"
+        >
+          персональных данных
+        </span>
+      </label>
+    </div>
+  );
+};
+

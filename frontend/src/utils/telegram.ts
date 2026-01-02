@@ -73,22 +73,32 @@ export function getTelegramUser(): TelegramUser | null {
 
 /**
  * Инициализировать Telegram WebApp
+ * КРИТИЧНО: вызывать ready() ДО любых других операций
  */
 export function initTelegramWebApp(): void {
   if (!isTelegramWebApp()) {
-    console.warn('Not running in Telegram WebApp');
+    console.warn('[Telegram] Not running in Telegram WebApp - fallback mode');
     return;
   }
 
-  const webApp = window.Telegram!.WebApp;
-  
-  // Сообщаем Telegram, что приложение готово
-  webApp.ready();
-  
-  // Разворачиваем на весь экран
-  webApp.expand();
-  
-  console.log('Telegram WebApp initialized');
+  try {
+    const webApp = window.Telegram!.WebApp;
+    
+    // КРИТИЧНО: ready() ПЕРВЫМ делом
+    webApp.ready();
+    
+    // Только после ready() делаем expand
+    setTimeout(() => {
+      try {
+        webApp.expand();
+        console.log('[Telegram] WebApp initialized and expanded');
+      } catch (err) {
+        console.warn('[Telegram] Expand failed:', err);
+      }
+    }, 100);
+  } catch (error) {
+    console.error('[Telegram] Initialization failed:', error);
+  }
 }
 
 /**
