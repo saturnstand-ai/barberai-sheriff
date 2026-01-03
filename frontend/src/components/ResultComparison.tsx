@@ -1,6 +1,8 @@
 import React, { useEffect, useState, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLiteModeContext } from '../hooks/useLiteMode';
+import { ShinyButton } from './ui/shiny-button';
+import { Download, RotateCcw } from 'lucide-react';
 
 interface ResultComparisonProps {
   // Режим 1: одно изображение (оригинальный режим)
@@ -66,7 +68,7 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
     return (
       <div className="text-center p-8 bg-red-500/10 border border-red-500/30 rounded-lg">
         <p className="text-red-400">Ошибка: результаты не получены. Попробуйте ещё раз.</p>
-        <button onClick={onTryAnother} className="mt-4 btn-secondary">Попробовать снова</button>
+        <ShinyButton onClick={onTryAnother} variant="secondary" className="mt-4 h-auto py-2 text-sm">Попробовать снова</ShinyButton>
       </div>
     );
   }
@@ -76,7 +78,7 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
     return (
       <div className="text-center p-8 bg-red-500/10 border border-red-500/30 rounded-lg">
         <p className="text-red-400">Ошибка: результат не получен. Попробуйте ещё раз.</p>
-        <button onClick={onTryAnother} className="mt-4 btn-secondary">Попробовать снова</button>
+        <ShinyButton onClick={onTryAnother} variant="secondary" className="mt-4 h-auto py-2 text-sm">Попробовать снова</ShinyButton>
       </div>
     );
   }
@@ -268,44 +270,38 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
           </motion.div>
         </div>
 
-        {/* Кнопки действий */}
-        <div className="space-y-3">
-          {/* Кнопка скачать - теперь на всю ширину */}
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={onDownload}
-            className="w-full btn-primary flex items-center justify-center gap-2 shadow-amber-500/30"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            Скачать
-          </motion.button>
+          {/* Кнопки действий */}
+          <div className="space-y-3">
+            {/* Кнопка скачать */}
+            <ShinyButton
+              fullWidth
+              onClick={onDownload}
+              variant="primary"
+            >
+              <Download className="w-5 h-5" />
+              Показать барберу (Скачать)
+            </ShinyButton>
 
-          {/* Кнопка попробовать ещё */}
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={onTryAnother}
-            className="w-full btn-secondary flex items-center justify-center gap-2 backdrop-blur-md"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v6h6M20 20v-6h-6M5 19l4.5-4.5M19 5l-4.5 4.5" />
-            </svg>
-            Попробовать ещё
-          </motion.button>
-        </div>
-      </motion.div>
-    );
-  }
+            {/* Кнопка попробовать ещё */}
+            <ShinyButton
+              fullWidth
+              onClick={onTryAnother}
+              variant="secondary"
+            >
+              <RotateCcw className="w-5 h-5" />
+              Попробовать другой вариант
+            </ShinyButton>
+          </div>
+        </motion.div>
+      );
+    }
 
-  // Рендерим single view (обычный режим - один ракурс)
-  // Оптимизировано для мобильных устройств (Android Telegram)
-  return (
-    <div className="space-y-4">
-      {/* Результат - главный фокус */}
-      <div className="flex flex-col items-center">
+    // Рендерим single view (обычный режим - один ракурс)
+    // Оптимизировано для мобильных устройств (Android Telegram)
+    return (
+      <div className="space-y-4">
+        {/* Результат - главный фокус */}
+        <div className="flex flex-col items-center">
         <div 
           className="w-full bg-black/40 rounded-2xl flex items-center justify-center overflow-hidden border border-white/10 relative"
           style={{ maxHeight: '65vh' }}
@@ -394,36 +390,34 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
           )}
         </div>
         
-        {/* Подсказка для сравнения */}
+        <div className="absolute top-4 inset-x-0 text-center z-20 pointer-events-none">
+            <span className="inline-block px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-medium text-white/90 border border-white/10 shadow-lg">
+              Нажмите и удерживайте фото, чтобы сравнить
+            </span>
+          </div>
       </div>
 
       {/* Кнопки действий - всегда видны */}
       <div className="space-y-3 pb-safe">
         {/* Кнопка скачать - теперь на всю ширину */}
-        <motion.button
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
+        <ShinyButton
+          fullWidth
           onClick={onDownload}
-          className="w-full btn-primary flex items-center justify-center gap-2 py-3 shadow-amber-500/30"
+          variant="primary"
         >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2m-4-4l-4 4m0 0l-4-4m4 4V4" />
-          </svg>
-          Скачать
-        </motion.button>
+          <Download className="w-5 h-5" />
+          Показать барберу (Скачать)
+        </ShinyButton>
 
         {/* Кнопка попробовать ещё */}
-        <motion.button
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
+        <ShinyButton
+          fullWidth
           onClick={onTryAnother}
-          className="w-full btn-secondary flex items-center justify-center gap-2 py-3 backdrop-blur-md"
+          variant="secondary"
         >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v6h6M20 20v-6h-6M5 19l4.5-4.5M19 5l-4.5 4.5" />
-          </svg>
-          Попробовать ещё
-        </motion.button>
+          <RotateCcw className="w-5 h-5" />
+          Попробовать другой вариант
+        </ShinyButton>
       </div>
     </div>
   );
@@ -431,3 +425,4 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
 
 // Мемоизируем для предотвращения лишних ре-рендеров
 export const ResultComparison = memo(ResultComparisonComponent);
+

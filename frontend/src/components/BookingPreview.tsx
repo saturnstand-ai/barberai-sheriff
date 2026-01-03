@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { apiClient } from '../api/client';
 import { getTelegramUser, hapticFeedback, notificationFeedback } from '../utils/telegram';
+import { ShinyButton } from './ui/shiny-button';
+import { Wand2, RefreshCw } from 'lucide-react';
 
 interface BookingPreviewProps {
   masterId?: string;
@@ -28,7 +30,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
     if (!file) return;
 
     if (file.size > 10 * 1024 * 1024) {
-      toast.error('Файл слишком большой. Максимум 10 МБ');
+      toast.error('Этот файл великоват.\nПожалуйста, выберите фото до 10 МБ.');
       return;
     }
 
@@ -46,7 +48,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
     if (!file) return;
 
     if (file.size > 10 * 1024 * 1024) {
-      toast.error('Файл слишком большой. Максимум 10 МБ');
+      toast.error('Этот файл великоват.\nПожалуйста, выберите фото до 10 МБ.');
       return;
     }
 
@@ -255,23 +257,29 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
 
       {/* Generate Button */}
       {canGeneratePreview && !previewImage && (
-        <motion.button
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          onClick={handleGeneratePreview}
-          disabled={loading}
-          className="btn-primary w-full py-4 text-base"
         >
-          {loading ? (
-            <span className="flex items-center justify-center gap-2">
-              <div className="w-5 h-5 border-2 border-barber-bg border-t-transparent 
-                            rounded-full animate-spin"></div>
-              Генерация предпросмотра...
-            </span>
-          ) : (
-            '✨ Сгенерировать AI-предпросмотр'
-          )}
-        </motion.button>
+          <ShinyButton
+            fullWidth
+            onClick={handleGeneratePreview}
+            disabled={loading}
+            variant="primary"
+          >
+            {loading ? (
+              <>
+                <div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                Генерация...
+              </>
+            ) : (
+              <>
+                <Wand2 className="w-5 h-5" />
+                Сгенерировать AI-предпросмотр
+              </>
+            )}
+          </ShinyButton>
+        </motion.div>
       )}
 
       {/* Preview Result */}
@@ -309,7 +317,9 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
               </div>
             </div>
 
-            <button
+            <ShinyButton
+              fullWidth
+              variant="secondary"
               onClick={() => {
                 setPreviewImage(null);
                 setSelfie(null);
@@ -318,16 +328,15 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
                 setReferencePreview(null);
                 setCustomDescription('');
               }}
-              className="w-full px-4 py-2 bg-barber-card border border-barber-accent/30
-                       text-barber-text rounded-lg font-semibold text-sm
-                       hover:border-barber-accent transition-all"
             >
+              <RefreshCw className="w-4 h-4" />
               Попробовать ещё раз
-            </button>
+            </ShinyButton>
           </motion.div>
         )}
       </AnimatePresence>
     </div>
   );
 };
+
 

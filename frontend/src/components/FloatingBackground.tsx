@@ -109,3 +109,4 @@ const FloatingBackgroundComponent: React.FC = () => {
 
 // Мемоизируем для предотвращения лишних ре-рендеров
 export const FloatingBackground = memo(FloatingBackgroundComponent);
+

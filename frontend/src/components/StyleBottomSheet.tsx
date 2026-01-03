@@ -130,3 +130,4 @@ export const StyleBottomSheet: React.FC<StyleBottomSheetProps> = ({
     </AnimatePresence>
   );
 };
+

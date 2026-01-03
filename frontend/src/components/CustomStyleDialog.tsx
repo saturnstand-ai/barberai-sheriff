@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { ShinyButton } from './ui/shiny-button';
 
 interface CustomStyleDialogProps {
   isOpen: boolean;
@@ -70,8 +71,8 @@ export const CustomStyleDialog: React.FC<CustomStyleDialogProps> = ({ isOpen, on
                 </div>
 
                 <div className="flex gap-3">
-                  <button onClick={handleClose} className="btn-secondary flex-1">Отмена</button>
-                  <button onClick={handleSubmit} disabled={!description.trim()} className="btn-primary flex-1">Продолжить</button>
+                  <ShinyButton onClick={handleClose} variant="secondary" className="flex-1">Отмена</ShinyButton>
+                  <ShinyButton onClick={handleSubmit} disabled={!description.trim()} variant="primary" className="flex-1">Продолжить</ShinyButton>
                 </div>
               </div>
             </motion.div>
@@ -81,3 +82,4 @@ export const CustomStyleDialog: React.FC<CustomStyleDialogProps> = ({ isOpen, on
     </AnimatePresence>
   );
 };
+

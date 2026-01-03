@@ -171,3 +171,4 @@ const AnimatedBackgroundComponent: React.FC<AnimatedBackgroundProps> = ({
 
 // Мемоизируем компонент для предотвращения лишних ре-рендеров
 export const AnimatedBackground = memo(AnimatedBackgroundComponent)
+

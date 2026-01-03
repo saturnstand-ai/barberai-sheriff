@@ -200,3 +200,4 @@ const StyleCardComponent: React.FC<StyleCardProps> = ({
 
 // Мемоизируем компонент для предотвращения лишних ре-рендеров
 export const StyleCard = memo(StyleCardComponent);
+

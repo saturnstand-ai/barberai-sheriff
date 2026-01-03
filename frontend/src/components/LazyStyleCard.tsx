@@ -72,3 +72,4 @@ const LazyStyleCardComponent: React.FC<LazyStyleCardProps> = (props) => {
 };
 
 export const LazyStyleCard = memo(LazyStyleCardComponent);
+

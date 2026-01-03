@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { GlowCard } from '../components/ui/glow-card';
 import { openExternal } from '../lib/telegram';
+import { ShinyButton } from '../components/ui/shiny-button';
 
 interface PromotionsPageProps {
   onBack?: () => void;
@@ -131,14 +132,14 @@ const PromoCard: React.FC<{ promo: Promo; index: number }> = ({ promo, index }) 
             )}
 
             {/* CTA Button */}
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
+            <ShinyButton
+              fullWidth
+              variant="primary"
               onClick={handleBooking}
-              className="w-full py-2.5 px-4 bg-sheriff-accent hover:bg-sheriff-accent/90 text-sheriff-bg font-semibold rounded-lg transition-colors duration-200 shadow-lg shadow-sheriff-accent/20"
+              className="mt-2"
             >
               Записаться
-            </motion.button>
+            </ShinyButton>
           </div>
         </div>
       </GlowCard>
@@ -174,18 +175,15 @@ export const PromotionsPage: React.FC<PromotionsPageProps> = ({ onBack }) => {
       </motion.div>
 
       {onBack && (
-        <motion.button
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.5 }}
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
+        <ShinyButton
+          fullWidth
+          variant="secondary"
           onClick={onBack}
-          className="w-full btn-secondary rounded-full"
         >
           ← Назад
-        </motion.button>
+        </ShinyButton>
       )}
     </div>
   );
 };
+

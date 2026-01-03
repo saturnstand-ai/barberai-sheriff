@@ -82,3 +82,4 @@ export const AppLoadingSkeleton: React.FC = () => (
     </div>
   </div>
 );
+

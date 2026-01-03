@@ -100,7 +100,7 @@ export const HairFaqPage: React.FC<HairFaqPageProps> = ({
     const newFiles = Array.from(files).slice(0, 3 - attachedImages.length);
     if (newFiles.length === 0) {
       if (isDebug) console.log('[FAQ] Max images reached');
-      toast.error('Максимум 3 фото');
+      toast.error('Вы уже добавили максимум фото (3 шт).\nЭтого достаточно для анализа.');
       return;
     }
     
@@ -118,7 +118,7 @@ export const HairFaqPage: React.FC<HairFaqPageProps> = ({
       };
       reader.onerror = () => {
         if (isDebug) console.error('[FAQ] FileReader error');
-        toast.error('Не удалось прочитать файл');
+        toast.error('Возникла сложность с чтением этого файла.\nПопробуйте выбрать другой.');
       };
       reader.readAsDataURL(file);
     });
@@ -139,7 +139,7 @@ export const HairFaqPage: React.FC<HairFaqPageProps> = ({
       if (isDebug) console.log('[FAQ] fileInput.click() called');
     } else {
       if (isDebug) console.error('[FAQ] fileInputRef is null');
-      toast.error('Не удалось открыть выбор файла');
+      toast.error('Не получается открыть галерею.\nПопробуйте обновить страницу.');
     }
   };
 
@@ -161,7 +161,7 @@ export const HairFaqPage: React.FC<HairFaqPageProps> = ({
       hapticFeedback('medium');
     } catch (error) {
       console.error('Error clearing memory:', error);
-      toast.error('Не удалось очистить память');
+      toast.error('Сейчас не получается очистить историю.\nПопробуйте чуть позже.');
     }
   };
 
@@ -714,3 +714,4 @@ const PremiumChatInput: React.FC<PremiumChatInputProps> = ({
     </div>
   );
 };
+

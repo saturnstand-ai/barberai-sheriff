@@ -3,6 +3,8 @@
  * Только для чтения, без кнопки "Принять"
  */
 
+import { ShinyButton } from './ui/shiny-button';
+
 interface PrivacyPolicyProps {
   onClose: () => void;
 }
@@ -125,14 +127,16 @@ export function PrivacyPolicy({ onClose }: PrivacyPolicyProps) {
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-sheriff-border">
-          <button
+          <ShinyButton
             onClick={onClose}
-            className="w-full py-3 px-4 rounded-xl font-semibold bg-sheriff-accent text-black hover:bg-sheriff-accent/90 transition-all"
+            variant="primary"
+            fullWidth
           >
             Закрыть
-          </button>
+          </ShinyButton>
         </div>
       </div>
     </div>
   );
 }
+

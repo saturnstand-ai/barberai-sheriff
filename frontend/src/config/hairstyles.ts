@@ -296,3 +296,4 @@ export const QUICK_STYLE_IDS = [
     'wolf_cut',
     'pompadour'
 ];
+

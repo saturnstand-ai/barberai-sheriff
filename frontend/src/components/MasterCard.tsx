@@ -74,3 +74,4 @@ export const MasterCard: React.FC<MasterCardProps> = ({
     </motion.button>
   );
 };
+

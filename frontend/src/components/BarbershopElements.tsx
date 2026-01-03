@@ -107,3 +107,4 @@ export const BarbershopElements: React.FC = () => {
         </div>
     );
 };
+

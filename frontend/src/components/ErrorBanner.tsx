@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { ShinyButton } from './ui/shiny-button';
 
 interface ErrorBannerProps {
   message: string;
@@ -45,14 +46,15 @@ export const ErrorBanner: React.FC<ErrorBannerProps> = ({
           )}
         </div>
       </div>
-      <motion.button
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.96 }}
+      <ShinyButton
         onClick={onRetry}
-        className="btn-secondary w-full text-sm"
+        variant="secondary"
+        fullWidth
+        className="text-sm h-12"
       >
         {buttonText}
-      </motion.button>
+      </ShinyButton>
     </motion.div>
   );
 };
+

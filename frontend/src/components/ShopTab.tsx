@@ -5,6 +5,7 @@ import { GlowCard } from './ui/glow-card';
 import { shopProducts, type ShopProduct, type ShopCategory } from '../data/shopProducts';
 import { useShouldAnimate, useLiteModeContext } from '../hooks/useLiteMode';
 import { measureTTI, warnLargeBatch, checkImageOptimization } from '../utils/perfDebug';
+import { ShinyButton } from './ui/shiny-button';
 
 // Batch size for progressive rendering
 const INITIAL_BATCH_SIZE = 6;
@@ -105,13 +106,14 @@ const ProductCard = memo(({
             </div>
 
             {/* Action Button */}
-            <button
+            <ShinyButton
               onClick={() => onInfo(product)}
-              className="w-full py-2.5 px-4 bg-sheriff-accent/10 hover:bg-sheriff-accent/20 text-sheriff-accent rounded-xl transition-all duration-200 border border-sheriff-accent/30 flex items-center justify-center gap-2 text-sm font-medium"
+              variant="secondary"
+              className="w-full text-sm py-2.5 h-auto rounded-xl"
             >
               <Info size={16} />
               В наличии в барбершопе
-            </button>
+            </ShinyButton>
           </div>
         </div>
       </GlowCard>
@@ -368,12 +370,14 @@ export const ShopTab: React.FC = () => {
                   )}
 
                   {/* CTA Button */}
-                  <button
+                  <ShinyButton
                     onClick={closeProductModal}
-                    className="w-full py-3 px-4 bg-sheriff-accent/10 hover:bg-sheriff-accent/20 text-sheriff-accent rounded-xl transition-all duration-200 border border-sheriff-accent/30 flex items-center justify-center gap-2 text-sm font-medium"
+                    variant="primary"
+                    fullWidth
+                    className="rounded-xl h-12 text-sm"
                   >
                     В наличии в барбершопе
-                  </button>
+                  </ShinyButton>
                 </div>
               </motion.div>
             </div>
@@ -383,3 +387,4 @@ export const ShopTab: React.FC = () => {
     </motion.div>
   );
 };
+

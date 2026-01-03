@@ -76,7 +76,7 @@ const GlowCardComponent: React.FC<GlowCardProps> = ({
       "--radius": "16",
       "--border": "1",
       "--backdrop": "rgba(5, 5, 9, 0.9)",
-      "--backup-border": "rgba(250, 204, 21, 0.15)",
+      "--backup-border": "rgba(255, 255, 255, 0.1)", // Neutral border instead of gold
       "--size": "280",
       "--outer": "1",
       "--border-size": "calc(var(--border, 1) * 1px)",
@@ -171,3 +171,4 @@ const GlowCardComponent: React.FC<GlowCardProps> = ({
 
 // Мемоизируем для предотвращения лишних ре-рендеров
 export const GlowCard = memo(GlowCardComponent)
+

@@ -149,3 +149,4 @@ export function isValidImageType(file: File): boolean {
   const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
   return validTypes.includes(file.type);
 }
+

@@ -165,3 +165,4 @@ export function useAnimationConfig() {
     animatePresenceMode: shouldAnimate ? 'wait' as const : 'sync' as const,
   };
 }
+

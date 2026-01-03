@@ -4,6 +4,7 @@ import { getTelegramUser, hapticFeedback } from '../utils/telegram';
 import type { Master, Service } from '../types';
 import { MasterCard } from './MasterCard';
 import { BookingPreview } from './BookingPreview';
+import { ShinyButton } from './ui/shiny-button';
 
 const MASTERS: Master[] = [
   {
@@ -154,9 +155,15 @@ export const BookingTab: React.FC = () => {
               <MasterCard key={master.id} master={master} isSelected={selectedMaster === master.id} onSelect={handleMasterSelect} />
             ))}
             {selectedMaster && (
-              <motion.button initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} onClick={goToNextStep} className="btn-primary w-full py-4 rounded-full">
+              <ShinyButton
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                onClick={goToNextStep}
+                variant="primary"
+                fullWidth
+              >
                 Далее: Выбор услуги →
-              </motion.button>
+              </ShinyButton>
             )}
           </motion.div>
         )}
@@ -183,8 +190,8 @@ export const BookingTab: React.FC = () => {
               ))}
             </div>
             <div className="flex gap-3">
-              <button onClick={goToPrevStep} className="btn-secondary flex-1 rounded-full">← Назад</button>
-              {selectedService && <button onClick={goToNextStep} className="btn-primary flex-1 rounded-full">Далее →</button>}
+              <ShinyButton onClick={goToPrevStep} variant="secondary" className="flex-1">← Назад</ShinyButton>
+              {selectedService && <ShinyButton onClick={goToNextStep} variant="primary" className="flex-1">Далее →</ShinyButton>}
             </div>
           </motion.div>
         )}
@@ -226,8 +233,8 @@ export const BookingTab: React.FC = () => {
               </motion.div>
             )}
             <div className="flex gap-3">
-              <button onClick={goToPrevStep} className="btn-secondary flex-1 rounded-full">← Назад</button>
-              {selectedDate && selectedTime && <button onClick={goToNextStep} className="btn-primary flex-1 rounded-full">Далее →</button>}
+              <ShinyButton onClick={goToPrevStep} variant="secondary" className="flex-1">← Назад</ShinyButton>
+              {selectedDate && selectedTime && <ShinyButton onClick={goToNextStep} variant="primary" className="flex-1">Далее →</ShinyButton>}
             </div>
           </motion.div>
         )}
@@ -275,8 +282,8 @@ export const BookingTab: React.FC = () => {
                </div>
             </div>
             <div className="flex gap-3">
-              <button onClick={goToPrevStep} className="btn-secondary flex-1 rounded-full">← Назад</button>
-              <button onClick={() => window.open('https://n1689603.yclients.com/', '_blank', 'noopener,noreferrer')} className="btn-primary flex-1 rounded-full">Записаться</button>
+              <ShinyButton onClick={goToPrevStep} variant="secondary" className="flex-1">← Назад</ShinyButton>
+              <ShinyButton onClick={() => window.open('https://n1689603.yclients.com/', '_blank', 'noopener,noreferrer')} variant="primary" className="flex-1">Записаться</ShinyButton>
             </div>
           </motion.div>
         )}
@@ -285,8 +292,8 @@ export const BookingTab: React.FC = () => {
           <motion.div key="preview" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
             <BookingPreview masterId={selectedMaster || undefined} />
             <div className="flex gap-3">
-              <button onClick={() => setStep('contacts')} className="btn-secondary flex-1 rounded-full">← Назад</button>
-              <button onClick={() => window.open('https://n1689603.yclients.com/', '_blank', 'noopener,noreferrer')} className="btn-primary flex-1 rounded-full">Подтвердить запись</button>
+              <ShinyButton onClick={() => setStep('contacts')} variant="secondary" className="flex-1">← Назад</ShinyButton>
+              <ShinyButton onClick={() => window.open('https://n1689603.yclients.com/', '_blank', 'noopener,noreferrer')} variant="primary" className="flex-1">Подтвердить запись</ShinyButton>
             </div>
           </motion.div>
         )}
@@ -294,3 +301,4 @@ export const BookingTab: React.FC = () => {
     </motion.div>
   );
 };
+

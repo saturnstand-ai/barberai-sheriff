@@ -4,3 +4,4 @@ export const SupportFooter: React.FC = () => {
   return null;
 };
 
+

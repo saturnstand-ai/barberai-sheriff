@@ -144,14 +144,14 @@ body {
 }
 
 .card-3d:hover {
-  transform: translateY(-4px) scale(1.01);
-  box-shadow: var(--shadow-strong), var(--shadow-glow);
-  border-color: var(--border-accent);
+  transform: translateY(-2px) scale(1.005);
+  box-shadow: var(--shadow-strong);
+  border-color: var(--border-hover);
   z-index: 10;
 }
 
 .card-3d:active {
-  transform: translateY(-1px) scale(0.99);
+  transform: translateY(0) scale(0.99);
 }
 
 /* === GLASSMORPHISM === */

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { ShinyButton } from './ui/shiny-button';
 
 interface ReferenceStyleDialogProps {
   isOpen: boolean;
@@ -19,7 +20,7 @@ export const ReferenceStyleDialog: React.FC<ReferenceStyleDialogProps> = ({ isOp
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-      toast.error('Файл слишком большой. Максимум 10 МБ');
+      toast.error('Этот файл великоват.\nПожалуйста, выберите фото до 10 МБ.');
       return;
     }
     setSelfie(file);
@@ -32,7 +33,7 @@ export const ReferenceStyleDialog: React.FC<ReferenceStyleDialogProps> = ({ isOp
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-      toast.error('Файл слишком большой. Максимум 10 МБ');
+      toast.error('Этот файл великоват.\nПожалуйста, выберите фото до 10 МБ.');
       return;
     }
     setReference(file);
@@ -43,7 +44,7 @@ export const ReferenceStyleDialog: React.FC<ReferenceStyleDialogProps> = ({ isOp
 
   const handleSubmit = () => {
     if (!selfie || !reference) {
-      toast.error('Загрузите оба фото');
+      toast.error('Пожалуйста, добавьте оба фото,\nчтобы мы могли совместить стили.');
       return;
     }
     onSubmit(selfie, reference, description.trim() || undefined);
@@ -134,8 +135,17 @@ export const ReferenceStyleDialog: React.FC<ReferenceStyleDialogProps> = ({ isOp
                 </div>
 
                 <div className="flex gap-3">
-                  <button onClick={handleClose} className="btn-secondary flex-1">Отмена</button>
-                  <button onClick={handleSubmit} disabled={!selfie || !reference} className="btn-primary flex-1">Примерить</button>
+                  <ShinyButton onClick={handleClose} variant="secondary" className="flex-1">
+                    Отмена
+                  </ShinyButton>
+                  <ShinyButton 
+                    onClick={handleSubmit} 
+                    disabled={!selfie || !reference} 
+                    className="flex-1"
+                    variant="primary"
+                  >
+                    Примерить
+                  </ShinyButton>
                 </div>
               </div>
             </motion.div>
@@ -145,3 +155,4 @@ export const ReferenceStyleDialog: React.FC<ReferenceStyleDialogProps> = ({ isOp
     </AnimatePresence>
   );
 };
+

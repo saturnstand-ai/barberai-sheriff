@@ -201,3 +201,4 @@ export interface GeneratedImage {
   sent_to_telegram?: boolean;
 }
 
+

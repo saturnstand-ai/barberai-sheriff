@@ -36,7 +36,7 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
     setIsCompressing(false);
 
     if (!isValidImageType(file)) {
-      toast.error('📷 Это не изображение. Выберите фото в формате JPG или PNG.');
+      toast.error('Этот формат файла не поддерживается.\nПожалуйста, используйте JPG или PNG.');
       return;
     }
 
@@ -44,12 +44,12 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
     try {
       const { width, height } = await getImageDimensions(file);
       if (width < 400 || height < 400) {
-        toast.error('📐 Фото слишком маленькое для обработки. Выберите более чёткое изображение.');
+        toast.error('Это фото слишком маленькое.\nДля лучшего результата выберите более чёткое изображение.');
         return;
       }
     } catch (error) {
       console.error('Dimension check failed:', error);
-      toast.error('📷 Не удалось подготовить фото. Попробуйте другое изображение.');
+      toast.error('Мы не смогли проверить размеры фото.\nПопробуйте другое изображение.');
       return;
     }
 
@@ -68,7 +68,7 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
       resetInput();
     } catch (error) {
       console.error('Compression failed:', error);
-      toast.error('📷 Не удалось подготовить фото. Попробуйте другое изображение.');
+      toast.error('Возникла сложность с обработкой этого фото.\nПожалуйста, выберите другое изображение.');
       onPhotoSelect(null);
     } finally {
       setIsCompressing(false);
@@ -96,7 +96,7 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      toast.error('📷 Это не изображение. Выберите фото в формате JPG или PNG.');
+      toast.error('Этот файл не похож на фото.\nПожалуйста, используйте JPG или PNG.');
       return;
     }
 
@@ -182,3 +182,4 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
     </div>
   );
 };
+

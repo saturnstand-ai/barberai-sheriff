@@ -27,7 +27,7 @@ import { useLiteModeContext } from '../hooks/useLiteMode';
 import { debugScrollContainer } from '../utils/perfDebug';
 
 // Premium UI Components
-import { ShatterButton } from '../components/ui/shatter-button';
+import { ShinyButton } from '../components/ui/shiny-button';
 import { TubelightNavbar } from '../components/ui/tubelight-navbar';
 import { SupportFooter } from '../components/SupportFooter';
 
@@ -349,13 +349,16 @@ export const MainAppPage: React.FC = () => {
               </p>
 
               {/* Explosive CTA Button */}
-              <ShatterButton
-                shatterColor="#d4af37"
-                className="text-lg"
-                onClick={() => handleViewChange('hairstyle')}
-              >
-                ✨ Примерить стрижку
-              </ShatterButton>
+              <div className="w-full max-w-[280px]">
+                <ShinyButton
+                  fullWidth
+                  variant="primary"
+                  onClick={() => handleViewChange('hairstyle')}
+                  className="text-lg shadow-2xl"
+                >
+                  ✨ Примерить стрижку
+                </ShinyButton>
+              </div>
             </motion.div>
 
             {/* Action Cards Grid - Premium */}
@@ -540,3 +543,4 @@ export const MainAppPage: React.FC = () => {
 };
 
 export default MainAppPage;
+

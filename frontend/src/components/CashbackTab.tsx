@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { ShinyButton } from './ui/shiny-button';
 
 const MOCK_BALANCE = 1500;
 
@@ -85,9 +86,15 @@ export const CashbackTab: React.FC = () => {
         </div>
       </div>
 
-      <button onClick={handleExchange} className="btn-primary w-full py-4 shadow-lg shadow-amber-500/20">
+      <ShinyButton 
+        onClick={handleExchange} 
+        variant="primary" 
+        fullWidth
+        className="py-4 h-auto shadow-lg shadow-amber-500/20"
+      >
         Потратить баллы
-      </button>
+      </ShinyButton>
     </motion.div>
   );
 };
+

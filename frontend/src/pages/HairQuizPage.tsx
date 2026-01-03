@@ -6,7 +6,7 @@ import { hapticFeedback, notificationFeedback, isTelegramWebApp } from '../utils
 import type { HairQuizAnswers, HairQuizVariant } from '../types';
 import { Loader } from '../components/Loader';
 import { GlowCard } from '../components/ui/glow-card';
-import { ShatterButton } from '../components/ui/shatter-button';
+import { ShinyButton } from '../components/ui/shiny-button';
 import { getHairstyleConfig } from '../config/hairstyles';
 
 interface HairQuizPageProps {
@@ -129,7 +129,7 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
 
   const handleSubmit = async () => {
     if (!isAllAnswered) {
-      toast.error('Заполните все вопросы');
+      toast.error('Пожалуйста, ответьте на все вопросы,\nчтобы мы могли подобрать лучший стиль.');
       return;
     }
 
@@ -142,16 +142,16 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
       if (response.variants && response.variants.length > 0) {
         setVariants(response.variants);
         setShowResults(true);
-        toast.success(`Подобрано ${response.variants.length} вариантов!`);
+        toast.success(`Отлично! Мы нашли ${response.variants.length} вариантов.`);
         if (isTelegramWebApp()) notificationFeedback('success');
       } else {
-        toast.error('Не удалось подобрать варианты. Попробуйте ещё раз.');
+        toast.error('Мы не нашли идеальных совпадений.\nПопробуйте немного изменить ответы.');
         if (isTelegramWebApp()) notificationFeedback('error');
       }
     } catch (error: unknown) {
       console.error('Error in quiz:', error);
       const err = error as { detail?: string; message?: string };
-      const message = err?.detail || err?.message || 'Ошибка при подборе стрижек';
+      const message = err?.detail || err?.message || 'Возникла небольшая заминка.\nПопробуйте ещё раз.';
       toast.error(message, { duration: 5000 });
       if (isTelegramWebApp()) notificationFeedback('error');
     } finally {
@@ -243,13 +243,13 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
                           <div className="text-2xl">✂️</div>
                         )}
                       </div>
-                      <ShatterButton
-                        shatterColor="#d4af37"
-                        className="w-full"
+                      <ShinyButton
+                        fullWidth
+                        variant="primary"
                         onClick={() => handleVariantSelect(variant)}
                       >
                         Примерить на мне
-                      </ShatterButton>
+                      </ShinyButton>
                     </div>
                   </motion.div>
                 </GlowCard>
@@ -259,14 +259,13 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
         </div>
 
         {onBack && (
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
+          <ShinyButton
+            fullWidth
+            variant="secondary"
             onClick={onBack}
-            className="w-full btn-secondary rounded-full"
           >
             Назад к вопросам
-          </motion.button>
+          </ShinyButton>
         )}
       </div>
     );
@@ -361,14 +360,16 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
 
             {/* Back Button */}
             {currentQuestionIndex > 0 && (
-              <motion.button
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                onClick={handleBack}
-                className="mt-6 w-full py-3 text-sm text-sheriff-muted hover:text-white hover:bg-white/5 rounded-xl transition-all duration-200 flex items-center justify-center gap-2"
-              >
-                ← Вернуться назад
-              </motion.button>
+              <div className="mt-6">
+                <ShinyButton
+                  variant="secondary"
+                  fullWidth
+                  onClick={handleBack}
+                  className="py-2 text-sm h-auto"
+                >
+                  ← Вернуться назад
+                </ShinyButton>
+              </div>
             )}
           </GlowCard>
         </motion.div>
@@ -381,15 +382,18 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
           animate={{ opacity: 1, y: 0 }}
           className="fixed inset-x-0 bottom-20 flex justify-center pointer-events-none px-4"
         >
-          <ShatterButton
-            shatterColor="#d4af37"
-            className="pointer-events-auto w-full max-w-md"
-            onClick={handleSubmit}
-          >
-            ✨ Подобрать стрижки
-          </ShatterButton>
+          <div className="w-full max-w-md pointer-events-auto">
+            <ShinyButton
+              fullWidth
+              variant="primary"
+              onClick={handleSubmit}
+            >
+              ✨ Подобрать стрижки
+            </ShinyButton>
+          </div>
         </motion.div>
       )}
     </div>
   );
 };
+

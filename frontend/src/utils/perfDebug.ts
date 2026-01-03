@@ -212,3 +212,4 @@ export const debugScrollContainer = (containerSelector: string, activeTab: strin
     log('warn', `⚠️ Content fits in viewport - no scroll needed`);
   }
 };
+

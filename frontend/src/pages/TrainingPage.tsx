@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { apiClient } from '../api/client';
 import { hapticFeedback, isTelegramWebApp } from '../utils/telegram';
 import { GlowCard } from '../components/ui/glow-card';
-import { ShatterButton } from '../components/ui/shatter-button';
+import { ShinyButton } from '../components/ui/shiny-button';
 
 interface TrainingPageProps {
   onBack?: () => void;
@@ -143,14 +143,14 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ onBack }) => {
             </div>
 
             {/* Submit Button */}
-            <ShatterButton
-              shatterColor="#d4af37"
-              className="w-full"
+            <ShinyButton
+              fullWidth
+              variant="primary"
               type="submit"
               disabled={isSubmitting}
             >
               {isSubmitting ? 'Отправляем...' : 'Оставить заявку'}
-            </ShatterButton>
+            </ShinyButton>
 
             {/* Success Message */}
             {successMessage && (
@@ -184,19 +184,16 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ onBack }) => {
 
       {/* Back Button */}
       {onBack && (
-        <motion.button
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.4 }}
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
+        <ShinyButton
+          fullWidth
+          variant="secondary"
           onClick={onBack}
-          className="w-full btn-secondary rounded-full"
         >
           ← Назад
-        </motion.button>
+        </ShinyButton>
       )}
     </div>
   );
 };
+
 

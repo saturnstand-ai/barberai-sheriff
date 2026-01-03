@@ -1,4 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
+import { ShinyButton } from './ui/shiny-button';
 
 interface Props {
   children: ReactNode;
@@ -33,12 +34,13 @@ export class ErrorBoundary extends Component<Props, State> {
             <p className="text-sm text-sheriff-text-secondary mb-4">
               {this.state.error?.message || 'Произошла ошибка при загрузке приложения'}
             </p>
-            <button
+            <ShinyButton
               onClick={() => window.location.reload()}
-              className="w-full py-3 px-4 bg-sheriff-accent text-black font-medium rounded-xl hover:bg-sheriff-accent/90 transition-colors"
+              variant="primary"
+              fullWidth
             >
               Перезагрузить
-            </button>
+            </ShinyButton>
           </div>
         </div>
       );
@@ -47,3 +49,4 @@ export class ErrorBoundary extends Component<Props, State> {
     return this.props.children;
   }
 }
+
