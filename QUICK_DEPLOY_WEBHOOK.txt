@@ -1,0 +1,133 @@
+╔═══════════════════════════════════════════════════════════════╗
+║         🚨 WEBHOOK FIX - БЫСТРЫЙ ДЕПЛОЙ                      ║
+╚═══════════════════════════════════════════════════════════════╝
+
+📋 ПРОБЛЕМА:
+  • Telegram бот не отвечает на /start
+  • POST /api/telegram/webhook/<SECRET> → 404 Not Found
+  • В FastAPI отсутствует webhook endpoint
+
+✅ РЕШЕНИЕ:
+  • Добавлен TELEGRAM_WEBHOOK_SECRET в config.py
+  • Добавлен endpoint POST /api/telegram/webhook/{secret}
+  • Реализована обработка /start с inline кнопкой WebApp
+  • Отправка через Telegram Bot API (httpx)
+  • Минимальные безопасные логи (без утечки секретов)
+
+═══════════════════════════════════════════════════════════════
+
+🚀 ДЕПЛОЙ (WINDOWS POWERSHELL):
+
+# Проверка синтаксиса
+python -m py_compile config.py
+python -m py_compile web_app.py
+
+# Загрузка на сервер
+scp config.py root@144.31.74.211:/tmp/config.py.webhook_fix
+scp web_app.py root@144.31.74.211:/tmp/web_app.py.webhook_fix
+
+# Деплой на сервере
+ssh root@144.31.74.211
+
+cd /opt/iabarber.sheriff
+
+# Бэкап
+cp config.py config.py.backup_$(date +%Y%m%d_%H%M%S)
+cp web_app.py web_app.py.backup_$(date +%Y%m%d_%H%M%S)
+
+# Деплой
+mv /tmp/config.py.webhook_fix config.py
+mv /tmp/web_app.py.webhook_fix web_app.py
+chown caddy:caddy config.py web_app.py
+chmod 640 config.py web_app.py
+
+# Проверка синтаксиса
+python3 -m py_compile config.py
+python3 -m py_compile web_app.py
+
+# ВАЖНО: Добавить TELEGRAM_WEBHOOK_SECRET в .env
+# Извлечь секрет из webhook URL:
+source .venv/bin/activate
+python3 << 'EOF'
+import os, requests
+from dotenv import load_dotenv
+load_dotenv()
+token = os.getenv("TELEGRAM_TOKEN")
+r = requests.get(f"https://api.telegram.org/bot{token}/getWebhookInfo")
+webhook_url = r.json().get("result", {}).get("url", "")
+if webhook_url:
+    secret = webhook_url.split("/")[-1]
+    print(f"Secret: {secret}")
+    print(f"\nДобавьте в .env:")
+    print(f"TELEGRAM_WEBHOOK_SECRET={secret}")
+EOF
+
+# Добавить в .env
+nano .env
+# Добавить строку: TELEGRAM_WEBHOOK_SECRET=<секрет_из_вывода_выше>
+
+# Перезапуск
+systemctl restart barberai.service
+systemctl status barberai.service
+
+═══════════════════════════════════════════════════════════════
+
+✅ ПРОВЕРКА:
+
+1. Проверка webhook endpoint (curl):
+   SECRET=$(grep TELEGRAM_WEBHOOK_SECRET .env | cut -d'=' -f2)
+   curl -X POST https://sheriff24.ru/api/telegram/webhook/$SECRET \
+     -H "Content-Type: application/json" \
+     -d '{"update_id":1,"message":{"message_id":1,"from":{"id":123},"chat":{"id":123},"text":"/start"}}'
+   
+   Ожидается: {"ok":true}
+
+2. Проверка с неправильным секретом (должен вернуть 403):
+   curl -X POST https://sheriff24.ru/api/telegram/webhook/wrong_secret \
+     -H "Content-Type: application/json" \
+     -d '{"update_id":1}'
+   
+   Ожидается: 403 Forbidden
+
+3. Проверка логов:
+   journalctl -u barberai.service -f | grep webhook
+   
+   Ожидается:
+   [webhook] Received update_id=123456
+   [webhook] chat_id=123, user_id=456, text=/start
+   [webhook] Processing /start for user 456
+   [webhook] Sent /start response to user 456
+
+4. Тест из Telegram:
+   • Открыть бота в Telegram
+   • Отправить /start
+   • Проверить:
+     ✅ Бот отвечает приветственным сообщением
+     ✅ Есть inline кнопка "✂️ Открыть Sheriff AI"
+     ✅ Кнопка открывает https://sheriff24.ru/
+
+═══════════════════════════════════════════════════════════════
+
+🔄 ОТКАТ (если нужно):
+
+ssh root@144.31.74.211
+cd /opt/iabarber.sheriff
+ls -lt config.py.backup_* | head -1
+ls -lt web_app.py.backup_* | head -1
+cp config.py.backup_YYYYMMDD_HHMMSS config.py
+cp web_app.py.backup_YYYYMMDD_HHMMSS web_app.py
+systemctl restart barberai.service
+
+═══════════════════════════════════════════════════════════════
+
+📝 ИЗМЕНЁННЫЕ ФАЙЛЫ:
+  • config.py (добавлен TELEGRAM_WEBHOOK_SECRET)
+  • web_app.py (добавлен endpoint /api/telegram/webhook/{secret})
+  • .env (нужно добавить TELEGRAM_WEBHOOK_SECRET=<секрет>)
+
+📊 СТАТУС:
+  ✅ Синтаксис проверен: python -m py_compile - OK
+  ✅ Готово к продакшену
+  ✅ Без утечек секретов
+
+═══════════════════════════════════════════════════════════════

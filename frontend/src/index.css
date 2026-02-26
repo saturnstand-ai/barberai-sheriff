@@ -10,6 +10,13 @@
 :root {
   /* === LAYOUT VARIABLES === */
   --bottom-nav-h: 84px; /* Height of bottom navigation bar */
+  --glass-bg: linear-gradient(160deg, #0f0f13 0%, #0c0c0f 45%, #0a0a0d 100%);
+  --border-glow: rgba(255, 255, 255, 0.14);
+  --inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --inset-bottom: inset 0 -3px 10px rgba(0, 0, 0, 0.45);
+  --elev-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+  --anim-duration: 200ms;
+  --anim-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
   
   /* === SHERIFF BRAND COLORS === */
   /* Основной акцент - тёплое золото */
@@ -84,6 +91,14 @@ body {
   min-height: 100dvh;
 }
 
+/* Telegram Mini App viewport height handling */
+/* Keep page sized to Telegram's real viewport so inner scroll containers work reliably */
+html,
+body,
+#root {
+  height: var(--tg-viewport-height, 100dvh);
+}
+
 /* === GRADIENT BACKGROUNDS === */
 .bg-barber-gradient {
   position: relative;
@@ -141,22 +156,27 @@ body {
 .card-3d {
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
   will-change: transform, box-shadow;
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
 }
 
 .card-3d:hover {
-  transform: translateY(-2px) scale(1.005);
+  transform: translate3d(0, -2px, 0) scale(1.005);
+  -webkit-transform: translate3d(0, -2px, 0) scale(1.005);
   box-shadow: var(--shadow-strong);
   border-color: var(--border-hover);
   z-index: 10;
 }
 
 .card-3d:active {
-  transform: translateY(0) scale(0.99);
+  transform: translate3d(0, 0, 0) scale(0.99);
+  -webkit-transform: translate3d(0, 0, 0) scale(0.99);
 }
 
 /* === GLASSMORPHISM === */
 .glass-card {
   background: var(--card-bg);
+  -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-strong);
@@ -165,6 +185,7 @@ body {
 
 .glass-panel {
   background: rgba(10, 10, 10, 0.9);
+  -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
   border-top: 1px solid var(--border-subtle);
 }
@@ -251,8 +272,8 @@ body {
 /* GPU Accelerated Fixed Positioning */
 .fixed-gpu {
   position: fixed;
-  transform: translateZ(0);
-  -webkit-transform: translateZ(0);
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   will-change: transform;
@@ -261,8 +282,8 @@ body {
 /* Fix for mobile fixed positioning (legacy) */
 .fixed {
   position: fixed;
-  -webkit-transform: translateZ(0);
-  transform: translateZ(0);
+  -webkit-transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
@@ -398,30 +419,162 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* Input styles */
+/* === PREMIUM 3D ELEMENTS === */
+.btn-3d {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.8);
+  background: linear-gradient(150deg, #0e0e0e 0%, #141414 100%);
+  box-shadow:
+    var(--inset-top),
+    inset 0 -2px 8px rgba(0, 0, 0, 0.42),
+    0 8px 20px rgba(0, 0, 0, 0.32);
+  transition: transform var(--anim-duration) var(--anim-ease), box-shadow var(--anim-duration) var(--anim-ease), border-color var(--anim-duration) var(--anim-ease), color var(--anim-duration) var(--anim-ease);
+}
+
+.btn-3d:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    var(--inset-top),
+    inset 0 -3px 10px rgba(0, 0, 0, 0.5),
+    0 12px 26px rgba(0, 0, 0, 0.38),
+    0 0 22px rgba(201, 162, 77, 0.08);
+}
+
+.btn-3d:active {
+  transform: scale(0.987);
+  box-shadow:
+    var(--inset-top),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.42),
+    0 6px 16px rgba(0, 0, 0, 0.32);
+}
+
+.segment-track {
+  background: linear-gradient(150deg, #0a0a0d 0%, #0e0e11 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    inset 0 -2px 8px rgba(0, 0, 0, 0.6),
+    0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.segment-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.08) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -2px 8px rgba(0, 0, 0, 0.35),
+    0 4px 16px rgba(255, 255, 255, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.photo-uploader .rounded-2xl {
+  background: linear-gradient(160deg, #0b0b0b 0%, #080808 50%, #050505 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.055) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -4px 16px rgba(0, 0, 0, 0.65),
+    0 10px 30px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.03) !important;
+  transition: all 320ms var(--anim-ease);
+}
+
+.photo-uploader .rounded-xl {
+  background: linear-gradient(145deg, #0d0d0d, #080808) !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -4px 14px rgba(0, 0, 0, 0.6),
+    0 10px 28px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.03) !important;
+  transition: all 320ms var(--anim-ease);
+}
+
+.ios-result-chip {
+  background: linear-gradient(145deg, #0e0e0e 0%, #0a0a0a 100%);
+  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 -2px 8px rgba(0, 0, 0, 0.4),
+    0 4px 10px rgba(0, 0, 0, 0.25);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+  transition: none;
+}
+
+/* Inspiration chip styles moved to inline styles in HairstyleStudio.tsx for better Apple-style 3D effects */
+
+/* Input styles - Apple-style inset */
 input[type="text"],
 input[type="email"],
 input[type="password"],
 textarea {
-  color: var(--text-primary);
-  background: var(--bg-chat-input);
-  border: 1px solid var(--border-subtle);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  color: rgba(255, 255, 255, 0.88);
+  background: linear-gradient(145deg, #0B0B0D 0%, #141416 100%);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow:
+    inset 0 2.5px 0 rgba(0, 0, 0, 0.5),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+    inset 0 4px 16px rgba(0, 0, 0, 0.55),
+    0 4px 12px rgba(0, 0, 0, 0.3);
+  transition: all 280ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+input[type="text"]::placeholder,
+input[type="email"]::placeholder,
+input[type="password"]::placeholder,
+textarea::placeholder {
+  color: rgba(255, 255, 255, 0.32);
+  font-weight: 400;
 }
 
 input[type="text"]:focus,
 input[type="email"]:focus,
 input[type="password"]:focus,
 textarea:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.1);
   outline: none;
+  border-color: rgba(139, 115, 85, 0.18);
+  box-shadow:
+    inset 0 2.5px 0 rgba(139, 115, 85, 0.08),
+    inset 0 -1px 0 rgba(139, 115, 85, 0.06),
+    inset 0 4px 16px rgba(0, 0, 0, 0.55),
+    0 4px 14px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(139, 115, 85, 0.12);
+  transform: translateY(-0.5px);
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: var(--text-muted);
   opacity: 1;
+}
+
+/* AI Chat Input - Invisible textarea overlay */
+.ai-chat-input-invisible {
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: none !important;
+  transform: none !important;
+}
+
+.ai-chat-input-invisible:focus {
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.ai-chat-input-invisible::placeholder {
+  color: rgba(255, 255, 255, 0.3) !important;
+  opacity: 1 !important;
 }
 
 /* === ACCENT HIGHLIGHTS === */
@@ -524,14 +677,21 @@ textarea::placeholder {
 }
 
 .lite-mode .glass-card,
-.lite-mode .glass-panel,
+.lite-mode .glass-panel {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  /* Заменяем blur на более плотный фон для сохранения визуальной глубины */
+  background: linear-gradient(145deg, rgba(14, 14, 14, 0.98) 0%, rgba(10, 10, 10, 0.96) 100%) !important;
+}
+
+/* Для Tailwind backdrop-blur классов - отключаем только backdrop-filter, НЕ трогаем background */
 .lite-mode .backdrop-blur-sm,
 .lite-mode .backdrop-blur-md,
 .lite-mode .backdrop-blur-lg,
 .lite-mode .backdrop-blur-xl,
 .lite-mode [class*="backdrop-blur"] {
-  backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* Упрощаем тени в lite mode */
@@ -597,8 +757,10 @@ textarea::placeholder {
 /* GPU-ускоренные свойства для анимаций (transform, opacity) */
 .gpu-accelerated {
   will-change: transform, opacity;
-  transform: translateZ(0);
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 /* === MOBILE SCROLL FIXES FOR TELEGRAM WEBVIEW === */
@@ -647,6 +809,7 @@ textarea::placeholder {
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   position: relative;
+  height: 100%;
 }
 
 /* Безопасный padding для нижнего navbar и fixed CTA */
@@ -718,10 +881,12 @@ textarea::placeholder {
   align-items: center;
   justify-content: center;
   background: rgba(10, 10, 10, 0.9);
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
 }
 
 .lite-mode .loading-overlay {
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: rgba(10, 10, 10, 0.95);
 }

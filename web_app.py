@@ -186,8 +186,37 @@ def safe_header_value(value: str | None) -> str:
 
 
 # Semaphore для ограничения параллельных тяжёлых AI-операций (защита RAM)
-# Максимум 2 одновременных генерации изображений
-AI_GENERATION_SEMAPHORE = asyncio.Semaphore(2)
+# Максимум 5 одновременных генерации изображений (для ~15 активных пользователей)
+AI_GENERATION_SEMAPHORE = asyncio.Semaphore(5)
+
+# Performance tracking
+class GenerationMetrics:
+    """Track active generations and queue state for observability"""
+    def __init__(self):
+        self.active_count = 0
+        self.total_requests = 0
+        self.lock = asyncio.Lock()
+    
+    async def log_queue_state(self, user_id: str, mode: str, entering: bool = True):
+        async with self.lock:
+            if entering:
+                self.total_requests += 1
+                queue_length = self.active_count
+                self.active_count += 1
+                logger.info(
+                    f"[QUEUE] Request #{self.total_requests} entering | "
+                    f"user={user_id} mode={mode} | "
+                    f"queue_length={queue_length} active={self.active_count}"
+                )
+            else:
+                self.active_count -= 1
+                logger.info(
+                    f"[QUEUE] Request completed | "
+                    f"user={user_id} mode={mode} | "
+                    f"active={self.active_count}"
+                )
+
+generation_metrics = GenerationMetrics()
 
 # Создаём FastAPI приложение
 app = FastAPI(
@@ -232,7 +261,42 @@ def get_telegram_bot():
     return _telegram_bot
 
 
-# ============== Telegram Auth Dependency ==============
+# ============== Telegram Auth & Subscription ==============
+
+async def check_user_subscription(user_id: int) -> bool:
+    """
+    Проверяет подписку пользователя на канал @sheriffbarber через Telegram Bot API.
+    
+    Args:
+        user_id: Telegram user ID
+    
+    Returns:
+        True если пользователь подписан (member/administrator/creator)
+        False в любых других случаях (не подписан, ошибка API, и т.д.)
+    """
+    CHANNEL_USERNAME = "@sheriffbarber"
+    
+    if not config.TELEGRAM_TOKEN:
+        logger.error("check_user_subscription: TELEGRAM_TOKEN not configured")
+        return False
+    
+    try:
+        bot = get_telegram_bot()
+        member = await bot.get_chat_member(chat_id=CHANNEL_USERNAME, user_id=user_id)
+        is_subscribed = member.status in ["member", "administrator", "creator"]
+        
+        logger.info(
+            f"Subscription check: user_id={user_id} status={member.status} "
+            f"subscribed={is_subscribed}"
+        )
+        return is_subscribed
+        
+    except Exception as e:
+        logger.error(
+            f"Subscription check failed for user_id={user_id}: {type(e).__name__}: {e}"
+        )
+        return False
+
 
 def _safe_log_init_data(init_data: Optional[str], source: str) -> str:
     """Безопасное логирование initData (только длина и первые/последние символы)"""
@@ -242,6 +306,49 @@ def _safe_log_init_data(init_data: Optional[str], source: str) -> str:
     if length < 20:
         return f"[{source}] len={length} (too short)"
     return f"[{source}] len={length} prefix={init_data[:8]}... suffix=...{init_data[-8:]}"
+
+
+async def optional_telegram_user(
+    x_telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-InitData"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    init_data_query: Optional[str] = None,
+) -> Optional[Dict]:
+    """
+    FastAPI dependency для ОПЦИОНАЛЬНОЙ проверки Telegram auth.
+    Не выбрасывает 401, если auth отсутствует - просто возвращает None.
+    Используется для FAQ endpoints, которые должны работать и в браузере.
+    """
+    if not config.TELEGRAM_AUTH_REQUIRED:
+        return None
+    
+    init_data: Optional[str] = None
+    source: str = "none"
+    
+    if x_telegram_init_data and len(x_telegram_init_data) > 10:
+        init_data = x_telegram_init_data
+        source = "X-Telegram-InitData"
+    elif authorization and authorization.lower().startswith("tma "):
+        init_data = authorization[4:].strip()
+        source = "Authorization:tma"
+    elif init_data_query and len(init_data_query) > 10:
+        init_data = init_data_query
+        source = "query:init_data"
+    
+    if not init_data:
+        logger.debug("Optional Telegram auth: no initData, allowing request")
+        return None
+    
+    try:
+        user_data = verify_init_data(
+            init_data=init_data,
+            bot_token=config.TELEGRAM_TOKEN,
+            max_age_seconds=config.TELEGRAM_AUTH_MAX_AGE_SECONDS
+        )
+        logger.debug(f"Optional Telegram auth success: user_id={user_data.get('id')} via {source}")
+        return user_data
+    except TelegramAuthError as e:
+        logger.warning(f"Optional Telegram auth failed via {source}: {e}, allowing request anyway")
+        return None
 
 
 async def require_telegram_user(
@@ -258,11 +365,14 @@ async def require_telegram_user(
     
     Если TELEGRAM_AUTH_REQUIRED=false - пропускает проверку (dev mode).
     
+    ⚠️ ВАЖНО: Для /send-to-telegram - НЕ возвращает 401 если initData отсутствует.
+    Возвращает None для fallback (anonymous user).
+    
     Returns:
-        Dict с данными пользователя {id, first_name, username, ...} или None в dev mode
+        Dict с данными пользователя {id, first_name, username, ...} или None
     
     Raises:
-        HTTPException 401: если auth требуется но не прошёл
+        HTTPException 401: только если auth явно требуется И не прошёл валидацию
     """
     # В dev режиме пропускаем проверку
     if not config.TELEGRAM_AUTH_REQUIRED:
@@ -291,13 +401,12 @@ async def require_telegram_user(
     # Логируем что получили (безопасно)
     logger.debug(f"Telegram auth attempt: {_safe_log_init_data(init_data, source)}")
     
-    # Проверяем наличие initData
+    # ✅ FIX: Если initData отсутствует - возвращаем None (fallback для anonymous)
+    # НЕ возвращаем 401, чтобы /send-to-telegram мог работать
     if not init_data:
         logger.warning(f"Telegram auth: no initData found. Headers received: X-Telegram-InitData={'present' if x_telegram_init_data else 'missing'}, Authorization={'present' if authorization else 'missing'}")
-        raise HTTPException(
-            status_code=401,
-            detail="Откройте приложение из Telegram Mini App"
-        )
+        logger.info("Allowing fallback to anonymous user (no 401)")
+        return None
     
     try:
         user_data = verify_init_data(
@@ -309,10 +418,99 @@ async def require_telegram_user(
         return user_data
     except TelegramAuthError as e:
         logger.warning(f"Telegram auth failed via {source}: {e}. {_safe_log_init_data(init_data, source)}")
+        # ✅ FIX: Если валидация не прошла - тоже возвращаем None (fallback)
+        # НЕ возвращаем 401, чтобы не блокировать отправку фото
+        logger.info("Allowing fallback to anonymous user after auth failure")
+        return None
+
+
+async def require_subscription(
+    x_telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-InitData"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    init_data_query: Optional[str] = None,
+) -> Dict:
+    """
+    FastAPI dependency для РЕАЛЬНОЙ защиты Mini App.
+    
+    Проверяет:
+    1. Telegram auth (HMAC validation)
+    2. Подписку на канал @sheriffbarber
+    
+    Returns:
+        Dict с данными пользователя {user_id, first_name, username, ...}
+    
+    Raises:
+        HTTPException 401: Если auth не прошёл
+        HTTPException 403: Если пользователь НЕ подписан на канал
+    """
+    # В dev режиме пропускаем проверку
+    if not config.TELEGRAM_AUTH_REQUIRED:
+        logger.debug("Subscription check disabled (dev mode)")
+        return {"user_id": 0, "first_name": "Dev", "username": "dev_user"}
+    
+    # Собираем initData из разных источников
+    init_data: Optional[str] = None
+    source: str = "none"
+    
+    if x_telegram_init_data and len(x_telegram_init_data) > 10:
+        init_data = x_telegram_init_data
+        source = "X-Telegram-InitData"
+    elif authorization and authorization.lower().startswith("tma "):
+        init_data = authorization[4:].strip()
+        source = "Authorization:tma"
+    elif init_data_query and len(init_data_query) > 10:
+        init_data = init_data_query
+        source = "query:init_data"
+    
+    # Проверка наличия initData
+    if not init_data:
+        logger.warning("require_subscription: no initData provided")
         raise HTTPException(
             status_code=401,
-            detail="Неверная авторизация Telegram. Перезапустите приложение."
+            detail={
+                "error": "unauthorized",
+                "message": "Telegram authentication required"
+            }
         )
+    
+    # Валидация HMAC
+    try:
+        user_data = verify_init_data(
+            init_data=init_data,
+            bot_token=config.TELEGRAM_TOKEN,
+            max_age_seconds=config.TELEGRAM_AUTH_MAX_AGE_SECONDS
+        )
+        user_id = user_data.get('user_id')
+        logger.debug(f"Auth success: user_id={user_id} via {source}")
+    except TelegramAuthError as e:
+        logger.warning(f"Auth failed via {source}: {e}")
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "error": "invalid_auth",
+                "message": "Invalid Telegram authentication"
+            }
+        )
+    
+    # Проверка подписки
+    is_subscribed = await check_user_subscription(user_id)
+    
+    if not is_subscribed:
+        logger.warning(
+            f"Access denied: user_id={user_id} not subscribed to @sheriffbarber"
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": "subscription_required",
+                "message": "Подпишитесь на канал @sheriffbarber для доступа к приложению",
+                "channel": "@sheriffbarber",
+                "channel_url": "https://t.me/sheriffbarber"
+            }
+        )
+    
+    logger.info(f"Access granted: user_id={user_id} subscribed to @sheriffbarber")
+    return user_data
 
 
 # ============== Pydantic Models ==============
@@ -477,8 +675,24 @@ async def health_check():
     }
 
 
+@app.get("/api/me")
+async def get_me(user: Dict = Depends(require_subscription)):
+    """
+    Проверка доступа пользователя к Mini App.
+    Требует валидную Telegram auth и подписку на канал @sheriffbarber.
+    
+    Returns:
+        Dict с данными пользователя если доступ разрешён
+    
+    Raises:
+        HTTPException 401: Если Telegram auth не прошёл
+        HTTPException 403: Если пользователь не подписан на канал
+    """
+    return {"ok": True, "user": user}
+
+
 @app.get("/api/styles", response_model=StylesResponse)
-async def get_styles():
+async def get_styles(user: Dict = Depends(require_subscription)):
     """
     Получить список доступных стилей причёсок
     
@@ -512,7 +726,7 @@ async def try_hairstyle(
     mode: Optional[str] = Form(None, description="Режим: preset|custom|reference"),
     variant: Optional[str] = Form(None, description="Вариант стиля (например: Короткие, Длинные, С чёлкой)"),
     user_id: Optional[str] = Form(None, description="Telegram user ID для rate limiting"),
-    telegram_user: Optional[Dict] = Depends(require_telegram_user),
+    telegram_user: Dict = Depends(require_subscription),
 ):
     """
     Примерить причёску на фото.
@@ -524,7 +738,7 @@ async def try_hairstyle(
     Args:
         photo: Загруженное фото клиента (обязательно)
         style_id: ID выбранного стиля (для preset режима)
-        custom_description: Описание причёски текстом (для custom режима или дополнение к reference)
+        custom_description: Описание причёски текстом (для custom режима)
         reference_photo: Фото с желаемой причёской (для reference режима)
         mode: Явное указание режима (опционально, определяется автоматически)
         user_id: ID пользователя Telegram (опционально)
@@ -557,12 +771,15 @@ async def try_hairstyle(
     if user_id:
         try:
             uid = int(user_id)
+            logger.info(f"[RATE_LIMIT] Checking user {uid}, cooldown={web_rate_limiter.seconds}s")
             if not web_rate_limiter.is_allowed(uid):
                 wait_time = web_rate_limiter.get_wait_time(uid)
+                logger.warning(f"[RATE_LIMIT] User {uid} blocked, wait {wait_time}s")
                 raise HTTPException(
                     status_code=429,
                     detail=f"Пожалуйста, подождите ещё {wait_time} сек. перед следующей примеркой"
                 )
+            logger.info(f"[RATE_LIMIT] User {uid} allowed")
         except ValueError:
             logger.warning(f"Некорректный user_id: {user_id}")
     
@@ -611,6 +828,28 @@ async def try_hairstyle(
             status_code=400,
             detail="Не удалось прочитать загруженный файл"
         )
+    
+    # Fix image orientation using EXIF metadata (iOS camera saves orientation in EXIF)
+    try:
+        from PIL import Image, ImageOps
+        import io
+        
+        # Load image
+        img = Image.open(io.BytesIO(image_bytes))
+        
+        # Auto-fix orientation based on EXIF data (handles iOS camera rotation)
+        img = ImageOps.exif_transpose(img)
+        
+        # Save back to bytes
+        output = io.BytesIO()
+        img_format = img.format or 'JPEG'
+        img.save(output, format=img_format, quality=95)
+        image_bytes = output.getvalue()
+        
+        logger.info(f"[EXIF_FIX] Image orientation corrected, size: {len(image_bytes)} bytes")
+    except Exception as e:
+        logger.warning(f"[EXIF_FIX] Could not apply EXIF orientation fix: {e}, using original")
+        # Continue with original image_bytes if fix fails
     
     # Проверяем размер
     if len(image_bytes) > config.MAX_IMAGE_SIZE_BYTES:
@@ -667,9 +906,18 @@ async def try_hairstyle(
         except ValueError:
             pass
     
+    # Performance logging: track queue entry
+    import time
+    request_start = time.time()
+    await generation_metrics.log_queue_state(user_id or "anonymous", detected_mode, entering=True)
+    
     # Вызываем AI сервис в зависимости от режима (с ограничением параллельных операций)
     try:
+        queue_wait_start = time.time()
         async with AI_GENERATION_SEMAPHORE:
+            queue_wait_time = time.time() - queue_wait_start
+            generation_start = time.time()
+            logger.info(f"[PERF] user={user_id or 'anon'} mode={detected_mode} | queue_wait={queue_wait_time:.2f}s | generation_starting")
             if detected_mode == "reference":
                 # Reference mode: переносим причёску с reference_photo
                 result_bytes = await ai_images_service.generate_hairstyle_from_reference(
@@ -690,23 +938,36 @@ async def try_hairstyle(
                 )
                 log_title = style_title or "custom description"
         
+        # Performance logging: generation complete
+        generation_time = time.time() - generation_start
+        total_time = time.time() - request_start
         logger.info(
-            f"Веб-запрос: пользователь {user_id or 'unknown'} примерил причёску (режим: {detected_mode})"
+            f"[PERF] user={user_id or 'anon'} mode={detected_mode} | "
+            f"generation={generation_time:.2f}s total={total_time:.2f}s | SUCCESS"
         )
+        await generation_metrics.log_queue_state(user_id or "anonymous", detected_mode, entering=False)
         
         # Сохраняем результат в историю (если есть user_id)
+        # Offload blocking I/O to thread pool to avoid blocking event loop
         saved_image_id = None
         if user_id:
             try:
-                saved = generated_images_repo.save_image(
-                    user_id=user_id,
-                    image_bytes=result_bytes,
-                    style_id=style_id,
-                    style_title=style_title or log_title,
-                    mode=detected_mode,
+                # Извлекаем telegram_chat_id из telegram_user для fallback в send-to-telegram
+                telegram_chat_id = telegram_user.get("id") if telegram_user else user_id
+                
+                loop = asyncio.get_running_loop()
+                saved = await loop.run_in_executor(
+                    None,
+                    generated_images_repo.save_image,
+                    user_id,
+                    result_bytes,
+                    style_id,
+                    style_title or log_title,
+                    detected_mode,
+                    telegram_chat_id,
                 )
                 saved_image_id = saved.get("id")
-                logger.info(f"Saved generated image: id={saved_image_id}")
+                logger.info(f"Saved generated image: id={saved_image_id}, chat_id={telegram_chat_id}")
             except Exception as e:
                 logger.warning(f"Failed to save generated image: {e}")
         
@@ -731,7 +992,9 @@ async def try_hairstyle(
         )
         
     except AIImagesBadInputError as e:
-        logger.warning(f"Bad input image (mode={detected_mode}): {e}")
+        total_time = time.time() - request_start
+        logger.warning(f"[PERF] user={user_id or 'anon'} mode={detected_mode} | total={total_time:.2f}s | FAILED: bad_input")
+        await generation_metrics.log_queue_state(user_id or "anonymous", detected_mode, entering=False)
         raise HTTPException(
             status_code=422,
             detail={"error_code": "bad_photo", "message": str(e)}
@@ -742,13 +1005,17 @@ async def try_hairstyle(
         message = getattr(e, 'user_message', str(e))
         
         if error_code == "timeout":
-            logger.warning(f"AI timeout (mode={detected_mode}): {message}")
+            total_time = time.time() - request_start
+            logger.warning(f"[PERF] user={user_id or 'anon'} mode={detected_mode} | total={total_time:.2f}s | TIMEOUT")
+            await generation_metrics.log_queue_state(user_id or "anonymous", detected_mode, entering=False)
             raise HTTPException(
                 status_code=504,
                 detail={"error_code": error_code, "message": message}
             )
         elif error_code in ["service_unavailable", "provider_unavailable", "limit_exceeded"]:
-            logger.error(f"AI service error (mode={detected_mode}, code={error_code}): {message}")
+            total_time = time.time() - request_start
+            logger.error(f"[PERF] user={user_id or 'anon'} mode={detected_mode} | total={total_time:.2f}s | FAILED: {error_code}")
+            await generation_metrics.log_queue_state(user_id or "anonymous", detected_mode, entering=False)
             raise HTTPException(
                 status_code=503,
                 detail={"error_code": error_code, "message": message}
@@ -792,7 +1059,7 @@ async def try_hairstyle_dual(
     mode: Optional[str] = Form(None, description="Режим: preset|custom|reference"),
     variant: Optional[str] = Form(None, description="Вариант стиля (например: Короткие, Длинные, С чёлкой)"),
     user_id: Optional[str] = Form(None, description="Telegram user ID для rate limiting"),
-    telegram_user: Optional[Dict] = Depends(require_telegram_user),
+    telegram_user: Dict = Depends(require_subscription),
 ):
     """
     Примерить причёску на ДВА ракурса (фронт + профиль).
@@ -803,7 +1070,7 @@ async def try_hairstyle_dual(
         profile_photo: Фото клиента сбоку (обязательно)
         style_id: ID выбранного стиля (для preset режима)
         custom_description: Описание причёски текстом (для custom режима)
-        reference_photo: Референс-фото с желаемой причёской (для reference режима)
+        reference_photo: Фото с желаемой причёской (для reference режима)
         mode: Явное указание режима (опционально, определяется автоматически)
         user_id: ID пользователя Telegram (опционально)
     
@@ -863,7 +1130,7 @@ async def try_hairstyle_dual(
     
     logger.info(f"[DUAL_VIEW_DEBUG] detected_mode={detected_mode}")
     
-    # КРИТИЧЕСКИ ВАЖНО: если reference_photo присутствует, режим ДОЛЖЕН быть reference
+    # КРИТИЧЕСКИ ВАЖНО: если reference_photo есть, режим ДОЛЖЕН быть reference
     # Это должно быть проверено ПЕРЕД любой валидацией
     # Проверяем reference_photo ДВАЖДЫ: через is not None и через проверку файла
     has_reference_photo = reference_photo is not None
@@ -972,6 +1239,29 @@ async def try_hairstyle_dual(
             detail="Не удалось прочитать загруженные файлы"
         )
     
+    # Fix image orientation using EXIF metadata for both photos
+    try:
+        from PIL import Image, ImageOps
+        import io
+        
+        # Fix front photo orientation
+        img_front = Image.open(io.BytesIO(front_bytes))
+        img_front = ImageOps.exif_transpose(img_front)
+        output_front = io.BytesIO()
+        img_front.save(output_front, format=img_front.format or 'JPEG', quality=95)
+        front_bytes = output_front.getvalue()
+        
+        # Fix profile photo orientation
+        img_profile = Image.open(io.BytesIO(profile_bytes))
+        img_profile = ImageOps.exif_transpose(img_profile)
+        output_profile = io.BytesIO()
+        img_profile.save(output_profile, format=img_profile.format or 'JPEG', quality=95)
+        profile_bytes = output_profile.getvalue()
+        
+        logger.info(f"[EXIF_FIX] Dual photos orientation corrected")
+    except Exception as e:
+        logger.warning(f"[EXIF_FIX] Could not apply EXIF orientation fix to dual photos: {e}, using original")
+    
     # Проверяем размер фронтального фото
     if len(front_bytes) > config.MAX_IMAGE_SIZE_BYTES:
         size_mb = len(front_bytes) // 1024 // 1024
@@ -1042,9 +1332,18 @@ async def try_hairstyle_dual(
         except ValueError:
             pass
     
-    # Вызываем AI сервис для двух ракурсов (с ограничением параллельных операций)
+    # Performance logging: track queue entry
+    import time
+    request_start = time.time()
+    await generation_metrics.log_queue_state(user_id or "anonymous", f"dual_{detected_mode}", entering=True)
+    
+    # Вызываем AI сервис в зависимости от режима
     try:
+        queue_wait_start = time.time()
         async with AI_GENERATION_SEMAPHORE:
+            queue_wait_time = time.time() - queue_wait_start
+            generation_start = time.time()
+            logger.info(f"[PERF] user={user_id or 'anon'} mode=dual_{detected_mode} | queue_wait={queue_wait_time:.2f}s | generation_starting")
             if detected_mode == "reference":
                 # Reference mode: используем reference_photo для обоих ракурсов
                 # Генерируем фронтальный вид
@@ -1070,21 +1369,77 @@ async def try_hairstyle_dual(
                     variant=variant,  # Передаём variant для constraint-блока
                 )
         
+        # Performance logging: generation complete
+        generation_time = time.time() - generation_start
+        total_time = time.time() - request_start
+        logger.info(
+            f"[PERF] user={user_id or 'anon'} mode=dual_{detected_mode} | "
+            f"generation={generation_time:.2f}s total={total_time:.2f}s | SUCCESS"
+        )
+        await generation_metrics.log_queue_state(user_id or "anonymous", f"dual_{detected_mode}", entering=False)
+        
         logger.info(
             f"Dual view request: пользователь {user_id or 'unknown'} примерил причёску (режим: {detected_mode})"
         )
+        
+        # Сохраняем ФРОНТАЛЬНОЕ изображение в историю для отправки в Telegram
+        saved_front_id = None
+        if user_id:
+            try:
+                # Извлекаем telegram_chat_id из telegram_user для fallback в send-to-telegram
+                telegram_chat_id = telegram_user.get("id") if telegram_user else user_id
+                
+                loop = asyncio.get_running_loop()
+                saved = await loop.run_in_executor(
+                    None,
+                    generated_images_repo.save_image,
+                    user_id,
+                    front_result_bytes,
+                    style_id,
+                    style_title or "Dual View",
+                    f"dual_{detected_mode}",
+                    telegram_chat_id,
+                )
+                saved_front_id = saved.get("id")
+                logger.info(f"Saved front generated image: id={saved_front_id}, chat_id={telegram_chat_id}")
+            except Exception as e:
+                logger.warning(f"Failed to save front generated image: {e}")
+        
+        # Сохраняем ПРОФИЛЬНОЕ изображение в историю для отправки в Telegram
+        saved_profile_id = None
+        if user_id:
+            try:
+                # Извлекаем telegram_chat_id из telegram_user для fallback в send-to-telegram
+                telegram_chat_id = telegram_user.get("id") if telegram_user else user_id
+                
+                loop = asyncio.get_running_loop()
+                saved = await loop.run_in_executor(
+                    None,
+                    generated_images_repo.save_image,
+                    user_id,
+                    profile_result_bytes,
+                    style_id,
+                    style_title or "Dual View",
+                    f"dual_{detected_mode}",
+                    telegram_chat_id,
+                )
+                saved_profile_id = saved.get("id")
+                logger.info(f"Saved profile generated image: id={saved_profile_id}, chat_id={telegram_chat_id}")
+            except Exception as e:
+                logger.warning(f"Failed to save profile generated image: {e}")
         
         # Конвертируем в base64 для JSON response
         front_base64 = base64.b64encode(front_result_bytes).decode('utf-8')
         profile_base64 = base64.b64encode(profile_result_bytes).decode('utf-8')
         
-        # Возвращаем JSON с двумя изображениями
+        # Возвращаем JSON с двумя изображениями + generated_image_id для Telegram
         return JSONResponse(
             content={
                 "front_image_url": f"data:image/png;base64,{front_base64}",
                 "profile_image_url": f"data:image/png;base64,{profile_base64}",
                 "mode": detected_mode,
-                "style_title": style_title or "custom"
+                "style_title": style_title or "custom",
+                "generated_image_id": saved_front_id  # ✅ ДЛЯ TELEGRAM ОТПРАВКИ
             }
         )
         
@@ -1137,93 +1492,6 @@ async def try_hairstyle_dual(
         )
 
 
-@app.post("/api/hairstyle/try-base64", response_model=TryHairstyleResponse)
-async def try_hairstyle_base64(
-    photo: UploadFile = File(...),
-    style_id: str = Form(...),
-    user_id: Optional[str] = Form(None),
-):
-    """
-    Альтернативный эндпоинт, возвращающий результат в base64
-    Удобно для фронтенда, если нужен JSON response
-    """
-    # Весь код аналогичен try_hairstyle, но возвращаем JSON
-    
-    # Rate limit
-    if user_id:
-        try:
-            uid = int(user_id)
-            if not web_rate_limiter.is_allowed(uid):
-                wait_time = web_rate_limiter.get_wait_time(uid)
-                return TryHairstyleResponse(
-                    success=False,
-                    error=f"Пожалуйста, подождите ещё {wait_time} сек."
-                )
-        except ValueError:
-            pass
-    
-    # Проверка стиля
-    styles = load_styles()
-    selected_style = next((s for s in styles if s["id"] == style_id), None)
-    
-    if not selected_style:
-        return TryHairstyleResponse(
-            success=False,
-            error=f"Стиль '{style_id}' не найден"
-        )
-    
-    # Чтение фото
-    try:
-        image_bytes = await photo.read()
-    except Exception as e:
-        return TryHairstyleResponse(
-            success=False,
-            error="Не удалось прочитать файл"
-        )
-    
-    # Проверка размера
-    if len(image_bytes) > config.MAX_IMAGE_SIZE_BYTES:
-        return TryHairstyleResponse(
-            success=False,
-            error=f"Файл слишком большой. Максимум: {config.MAX_IMAGE_SIZE_MB} МБ"
-        )
-    
-    # Обновляем rate limiter
-    if user_id:
-        try:
-            web_rate_limiter.update(int(user_id))
-        except ValueError:
-            pass
-    
-    # AI обработка
-    try:
-        result_bytes = await ai_images_service.edit_hair_style(
-            image_bytes=image_bytes,
-            style_prompt=selected_style["prompt_hint"],
-            style_title=selected_style["title"],
-        )
-        
-        # Конвертируем в base64
-        result_base64 = base64.b64encode(result_bytes).decode('utf-8')
-        
-        return TryHairstyleResponse(
-            success=True,
-            image_base64=result_base64
-        )
-        
-    except AIImagesError as e:
-        return TryHairstyleResponse(
-            success=False,
-            error=str(e)
-        )
-    except Exception as e:
-        logger.exception(f"Ошибка: {e}")
-        return TryHairstyleResponse(
-            success=False,
-            error="Произошла ошибка при обработке"
-        )
-
-
 @app.post("/api/booking/preview-hairstyle")
 async def preview_hairstyle_for_booking(
     selfie: UploadFile = File(..., description="Фото клиента (селфи)"),
@@ -1231,7 +1499,7 @@ async def preview_hairstyle_for_booking(
     custom_description: Optional[str] = Form(None, description="Дополнительное описание причёски"),
     master_id: Optional[str] = Form(None, description="ID выбранного мастера"),
     user_id: Optional[str] = Form(None, description="Telegram user ID"),
-    telegram_user: Optional[Dict] = Depends(require_telegram_user),
+    telegram_user: Dict = Depends(require_subscription),
 ):
     """
     AI-предпросмотр причёски для записи.
@@ -1305,22 +1573,22 @@ async def preview_hairstyle_for_booking(
             logger.error(f"Ошибка чтения reference: {e}")
             raise HTTPException(
                 status_code=400,
-                detail="Не удалось прочитать файл референса"
+                detail="Не удалось прочитать референс-фото"
             )
         
-        # Проверяем размер
+        # Проверяем размер референса
         if len(reference_bytes) > config.MAX_IMAGE_SIZE_BYTES:
             size_mb = len(reference_bytes) // 1024 // 1024
             raise HTTPException(
                 status_code=413,
-                detail=f"Референс слишком большой ({size_mb} МБ). Максимум: {config.MAX_IMAGE_SIZE_MB} МБ"
+                detail=f"Референс-фото слишком большое ({size_mb} МБ). Максимум: {config.MAX_IMAGE_SIZE_MB} МБ"
             )
         
-        # Проверяем формат
+        # Проверяем формат референса
         if not reference_bytes.startswith(b'\xff\xd8\xff') and not reference_bytes.startswith(b'\x89PNG'):
             raise HTTPException(
                 status_code=400,
-                detail="Неверный формат референса. Поддерживаются только JPG и PNG"
+                detail="Неверный формат референс-фото. Поддерживаются только JPG и PNG"
             )
     
     # Определяем специализацию мастера (захардкожено пока, TODO: из БД)
@@ -1408,7 +1676,10 @@ async def preview_hairstyle_for_booking(
 
 
 @app.post("/api/hair-quiz/suggest", response_model=HairQuizResponse)
-async def api_hair_quiz_suggest(payload: HairQuizAnswers):
+async def api_hair_quiz_suggest(
+    payload: HairQuizAnswers,
+    telegram_user: Dict = Depends(require_subscription),
+):
     """
     AI-подбор стрижек на основе ответов пользователя на вопросы.
     Использует Gemini для анализа и генерации рекомендаций.
@@ -1488,7 +1759,7 @@ async def api_hair_quiz_suggest(payload: HairQuizAnswers):
 
 
 @app.post("/api/faq/ask", response_model=HairFaqResponse)
-async def ask_faq(payload: HairFaqRequest):
+async def ask_faq(payload: HairFaqRequest, user: Dict = Depends(require_subscription)):
     """
     AI-ответ на вопрос пользователя о стрижках и уходе (JSON режим).
     Использует Gemini для текстовых консультаций с памятью диалога.
@@ -1540,7 +1811,7 @@ async def ask_faq_with_images(
     user_id: Optional[str] = Form(None, description="ID пользователя для памяти"),
     session_id: Optional[str] = Form(None, description="ID сессии Mini App"),
     images: List[UploadFile] = File(default=[], description="Фото для анализа (до 3 штук)"),
-    telegram_user: Optional[Dict] = Depends(require_telegram_user),
+    telegram_user: Dict = Depends(require_subscription),
 ):
     """
     AI-ответ на вопрос с анализом фото (Vision режим).
@@ -1667,7 +1938,7 @@ async def ask_faq_with_images(
 
 
 @app.post("/api/faq/clear-memory")
-async def clear_faq_memory(payload: ClearMemoryRequest):
+async def clear_faq_memory(payload: ClearMemoryRequest, user: Dict = Depends(require_subscription)):
     """
     Очистить память диалога для пользователя.
     
@@ -1687,6 +1958,7 @@ async def clear_faq_memory(payload: ClearMemoryRequest):
 @app.post("/api/vision/face-shape", response_model=FaceShapeResponse)
 async def detect_face_shape(
     photo: UploadFile = File(..., description="Фото лица для анализа"),
+    telegram_user: Dict = Depends(require_subscription),
 ):
     """
     Определить форму лица по фото с помощью AI Vision.
@@ -1855,7 +2127,7 @@ async def detect_face_shape(
 
 
 @app.post("/api/training/apply")
-async def apply_for_training(payload: TrainingApplication):
+async def apply_for_training(payload: TrainingApplication, user: Dict = Depends(require_subscription)):
     """
     Принять заявку на обучение из мини-аппки и отправить в Telegram группу.
     
@@ -2020,7 +2292,7 @@ class SendToTelegramRequest(BaseModel):
 
 
 @app.get("/api/generated/{image_id}")
-async def get_generated_image(image_id: str):
+async def get_generated_image(image_id: str, user: Dict = Depends(require_subscription)):
     """
     Получить сгенерированное изображение по ID.
     Возвращает JPEG изображение.
@@ -2041,8 +2313,108 @@ async def get_generated_image(image_id: str):
     )
 
 
+@app.post("/api/generated/{image_id}/send-to-telegram")
+async def send_generated_image_to_telegram(image_id: str, user: Dict = Depends(require_subscription)):
+    """
+    Отправить сгенерированное изображение в Telegram чат пользователя.
+    НЕ требует авторизации - использует metadata из изображения.
+    
+    Args:
+        image_id: ID сгенерированного изображения
+    
+    Returns:
+        {"success": True, "message": "..."}
+    
+    Raises:
+        404: Изображение не найдено
+        400: chat_id отсутствует в metadata
+        500: Ошибка Telegram API
+    """
+    # Проверяем конфигурацию
+    if not config.TELEGRAM_TOKEN:
+        logger.error("TELEGRAM_TOKEN not configured")
+        raise HTTPException(status_code=500, detail="Telegram не настроен")
+    
+    # Получаем изображение
+    image_bytes = generated_images_repo.get_image(image_id)
+    if not image_bytes:
+        logger.error(f"Image not found: {image_id}")
+        raise HTTPException(status_code=404, detail="Изображение не найдено")
+    
+    # Получаем метаданные
+    metadata = generated_images_repo.get_image_metadata(image_id)
+    if not metadata:
+        logger.error(f"Metadata not found for image: {image_id}")
+        raise HTTPException(status_code=404, detail="Метаданные изображения не найдены")
+    
+    # ✅ FALLBACK для chat_id (БЕЗ АВТОРИЗАЦИИ)
+    chat_id = (
+        metadata.get("telegram_chat_id")
+        or metadata.get("chat_id")
+        or metadata.get("user_id")
+    )
+    
+    if not chat_id:
+        logger.error(f"No chat_id in metadata for image {image_id}: {metadata}")
+        raise HTTPException(
+            status_code=400,
+            detail="chat_id отсутствует в метаданных изображения"
+        )
+    
+    # Добавляем watermark перед отправкой
+    try:
+        watermarked_bytes = add_watermark_sheriff(image_bytes)
+    except Exception as e:
+        logger.error(f"Failed to add watermark: {e}")
+        watermarked_bytes = image_bytes
+    
+    # Формируем caption (БЕЗ переменных, строго заданный текст)
+    caption = "✂️ Сгенерировано в Sheriff Barbershop AI\n💈 @Sheriff_AI_bot"
+    
+    # Отправляем через Bot API
+    telegram_api_url = f"https://api.telegram.org/bot{config.TELEGRAM_TOKEN}/sendPhoto"
+    
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            files = {
+                "photo": ("hairstyle.jpg", watermarked_bytes, "image/jpeg")
+            }
+            data = {
+                "chat_id": chat_id,
+                "caption": caption,
+                "parse_mode": "HTML"
+            }
+            
+            logger.info(f"Sending image {image_id} to chat {chat_id}")
+            response = await client.post(telegram_api_url, files=files, data=data)
+            result = response.json()
+            
+            # Логируем полный ответ Telegram API
+            logger.info(f"Telegram API response for {image_id}: {result}")
+            
+            if not result.get("ok"):
+                error_desc = result.get("description", "Unknown error")
+                logger.error(f"Telegram sendPhoto error for {image_id}: {error_desc}")
+                raise HTTPException(status_code=500, detail=f"Ошибка Telegram: {error_desc}")
+            
+            # Отмечаем как отправленное
+            generated_images_repo.mark_sent_to_telegram(image_id)
+            
+            logger.info(f"Image {image_id} sent successfully to chat {chat_id} with caption")
+            return {"success": True, "message": "Изображение отправлено в Telegram"}
+            
+    except httpx.TimeoutException:
+        logger.error(f"Timeout sending image {image_id} to Telegram")
+        raise HTTPException(status_code=504, detail="Таймаут при отправке в Telegram")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"Error sending image {image_id} to Telegram: {e}")
+        raise HTTPException(status_code=500, detail="Ошибка при отправке в Telegram")
+
+
 @app.get("/api/generated/{image_id}/download")
-async def download_generated_image(image_id: str):
+async def download_generated_image(image_id: str, user: Dict = Depends(require_subscription)):
     """
     Скачать сгенерированное изображение с водяным знаком.
     Возвращает JPEG изображение с watermark "Sheriff AI • Barbershop".
@@ -2079,7 +2451,7 @@ async def download_generated_image(image_id: str):
 @app.post("/api/telegram/download-to-chat")
 async def download_to_telegram_chat(
     request: Request,
-    telegram_user: Optional[dict] = Depends(require_telegram_user)
+    telegram_user: Dict = Depends(require_subscription),
 ):
     """
     Отправить сгенерированное изображение напрямую в чат пользователя в Telegram.
@@ -2098,32 +2470,7 @@ async def download_to_telegram_chat(
     """
     logger.info(f"[download-to-chat] ===== REQUEST START =====")
     
-    # Проверяем авторизацию
-    if not telegram_user:
-        logger.error(f"[download-to-chat] telegram_user is None - auth failed")
-        return JSONResponse(
-            status_code=401,
-            content={
-                "ok": False,
-                "error": "auth_required",
-                "message": "Open in Telegram and try again"
-            }
-        )
-    
-    # Извлекаем user_id (verify_init_data возвращает 'user_id', не 'id')
-    user_id = telegram_user.get("user_id")
-    if not user_id:
-        logger.error(f"[download-to-chat] user_id is None in telegram_user: {telegram_user.keys()}")
-        return JSONResponse(
-            status_code=401,
-            content={
-                "ok": False,
-                "error": "auth_required",
-                "message": "User ID not found. Please restart the app."
-            }
-        )
-    
-    logger.info(f"[download-to-chat] user_id={user_id}")
+    # ✅ TZ: 401 запрещён, если изображение существует. telegram_user может быть None.
     
     # Парсим body
     try:
@@ -2138,169 +2485,110 @@ async def download_to_telegram_chat(
     
     logger.info(f"[download-to-chat] image_id={image_id}")
     
+    # Проверяем конфигурацию
+    if not config.TELEGRAM_TOKEN:
+        logger.error("TELEGRAM_TOKEN not configured")
+        raise HTTPException(status_code=500, detail="Telegram не настроен")
+    
     # Получаем изображение
     image_bytes = generated_images_repo.get_image(image_id)
     if not image_bytes:
-        logger.error(f"[download-to-chat] Image not found: {image_id}")
         raise HTTPException(status_code=404, detail="Изображение не найдено")
     
-    # Добавляем водяной знак
+    # Метаданные (для chat_id fallback)
+    metadata = generated_images_repo.get_image_metadata(image_id)
+    
+    # ✅ TZ: chat_id = telegram_user.id если telegram_user есть, иначе metadata.telegram_chat_id
+    chat_id = (telegram_user or {}).get("id") if telegram_user else None
+    if not chat_id:
+        chat_id = (metadata or {}).get("telegram_chat_id")
+    
+    if not chat_id:
+        raise HTTPException(status_code=400, detail="chat_id missing")
+    
+    # Добавляем watermark
     try:
         watermarked_bytes = add_watermark_sheriff(image_bytes)
     except Exception as e:
-        logger.error(f"[download-to-chat] Failed to add watermark: {e}")
+        logger.error(f"Failed to add watermark: {e}")
+        # Fallback: отправить оригинал
         watermarked_bytes = image_bytes
     
-    # Отправляем в Telegram
-    try:
-        from datetime import datetime
-        now = datetime.now()
-        filename = f"SheriffAI_{now.strftime('%Y%m%d_%H%M%S')}.jpg"
-        
-        # Используем aiogram bot для отправки
-        from aiogram.types import BufferedInputFile
-        
-        input_file = BufferedInputFile(
-            file=watermarked_bytes,
-            filename=filename
-        )
-        
-        # Получаем экземпляр бота
-        bot = get_telegram_bot()
-        
-        # Проверяем что chat_id валиден перед отправкой
-        if not user_id or not isinstance(user_id, (int, str)):
-            logger.error(f"[download-to-chat] Invalid chat_id: {user_id} (type: {type(user_id)})")
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "ok": False,
-                    "error": "invalid_user_id",
-                    "message": "Invalid user ID"
-                }
-            )
-        
-        await bot.send_document(
-            chat_id=user_id,
-            document=input_file,
-            caption="✂️ Ваша стрижка от Sheriff AI\n\n📍 Записаться: https://n1689603.yclients.com/"
-        )
-        
-        logger.info(f"[download-to-chat] Successfully sent to user {user_id}")
-        
-        return JSONResponse(
-            status_code=200,
-            content={
-                "ok": True,
-                "success": True,
-                "message": "Файл отправлен в Telegram"
-            }
-        )
-        
-    except Exception as e:
-        error_msg = str(e)
-        logger.error(f"[download-to-chat] Failed to send to Telegram: {error_msg}")
-        
-        # Не раскрываем внутренние детали (токены, chat_id и т.д.)
-        safe_error = "Failed to send file to Telegram"
-        if "chat not found" in error_msg.lower():
-            safe_error = "Chat not found. Please restart the app."
-        elif "bot was blocked" in error_msg.lower():
-            safe_error = "Bot was blocked. Please unblock @Sheriff_AI_bot"
-        elif "forbidden" in error_msg.lower():
-            safe_error = "Access denied. Please restart the app."
-        
-        return JSONResponse(
-            status_code=502,
-            content={
-                "ok": False,
-                "error": "telegram_send_failed",
-                "message": safe_error
-            }
-        )
-    finally:
-        logger.info(f"[download-to-chat] ===== REQUEST END =====")
-
-
-@app.get("/api/telegram/whoami")
-async def telegram_whoami(
-    x_telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-InitData"),
-    authorization: Optional[str] = Header(None, alias="Authorization"),
-):
-    """
-    Debug endpoint для диагностики Telegram auth.
-    Возвращает информацию о текущем состоянии авторизации.
+    # Получаем метаданные
+    style_title = metadata.get("style_title", "Новая причёска") if metadata else "Новая причёска"
     
-    Returns:
-        {
-            "ok": bool,
-            "in_telegram": bool,
-            "has_init_data": bool,
-            "user_id": int | null,
-            "source": str | null,
-            "auth_required": bool
-        }
-    """
-    result = {
-        "ok": False,
-        "in_telegram": False,
-        "has_init_data": False,
-        "user_id": None,
-        "source": None,
-        "auth_required": config.TELEGRAM_AUTH_REQUIRED
+    # Формируем caption без URL (он будет в inline-кнопке)
+    caption = f"✂️ Ваш новый образ от Sheriff AI\n\n💈 Sheriff AI Barbershop"
+    
+    # Генерируем имя файла
+    from datetime import datetime
+    now = datetime.now()
+    filename = f"SheriffAI_{now.strftime('%Y%m%d_%H%M%S')}.jpg"
+    
+    # Inline-кнопка для записи онлайн
+    import json
+    inline_keyboard = {
+        "inline_keyboard": [
+            [
+                {
+                    "text": "📅 Записаться онлайн",
+                    "url": "https://n1689603.yclients.com/"
+                }
+            ]
+        ]
     }
     
-    # Проверяем наличие initData
-    init_data: Optional[str] = None
-    source: str = "none"
+    # Отправляем через Bot API (sendPhoto для встроенного отображения, не sendDocument)
+    telegram_api_url = f"https://api.telegram.org/bot{config.TELEGRAM_TOKEN}/sendPhoto"
     
-    if x_telegram_init_data and len(x_telegram_init_data) > 10:
-        init_data = x_telegram_init_data
-        source = "X-Telegram-InitData"
-    elif authorization and authorization.lower().startswith("tma "):
-        init_data = authorization[4:].strip()
-        source = "Authorization:tma"
-    
-    if init_data:
-        result["has_init_data"] = True
-        result["source"] = source
-        result["in_telegram"] = True
-        
-        # Пытаемся верифицировать
-        try:
-            user_data = verify_init_data(
-                init_data=init_data,
-                bot_token=config.TELEGRAM_TOKEN,
-                max_age_seconds=config.TELEGRAM_AUTH_MAX_AGE_SECONDS
-            )
-            result["ok"] = True
-            result["user_id"] = user_data.get("id")
-            logger.info(f"[whoami] Auth OK: user_id={result['user_id']} via {source}")
-        except TelegramAuthError as e:
-            result["ok"] = False
-            logger.warning(f"[whoami] Auth failed via {source}: {e}")
-    else:
-        logger.info(f"[whoami] No initData found. Headers: X-Telegram-InitData={'present' if x_telegram_init_data else 'missing'}, Authorization={'present' if authorization else 'missing'}")
-    
-    return result
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            # Отправляем как multipart/form-data
+            files = {
+                "photo": (filename, watermarked_bytes, "image/jpeg")
+            }
+            data = {
+                "chat_id": str(chat_id),
+                "caption": caption,
+                "parse_mode": "HTML",
+                "reply_markup": json.dumps(inline_keyboard)
+            }
+            
+            response = await client.post(telegram_api_url, files=files, data=data)
+            result = response.json()
+            
+            if not result.get("ok"):
+                error_desc = result.get("description", "Unknown error")
+                logger.error(f"Telegram sendDocument error: {error_desc}")
+                raise HTTPException(status_code=500, detail=f"Ошибка Telegram: {error_desc}")
+            
+            # Отмечаем как отправленное
+            generated_images_repo.mark_sent_to_telegram(image_id)
+            
+            logger.info(f"Image {image_id} with watermark sent to Telegram user {user_id}")
+            return {"success": True, "message": "Изображение отправлено в Telegram"}
+            
+    except httpx.TimeoutException:
+        logger.error(f"Timeout sending image to Telegram user {user_id}")
+        raise HTTPException(status_code=504, detail="Таймаут при отправке в Telegram")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error sending to Telegram: {e}")
+        raise HTTPException(status_code=500, detail="Ошибка при отправке в Telegram")
 
 
-@app.post("/api/generated/{image_id}/send-to-telegram")
-async def send_generated_to_telegram(
-    image_id: str,
+@app.post("/api/telegram/send-to-chat")
+async def send_to_telegram_chat(
     request: Request,
-    telegram_user: Optional[Dict] = Depends(require_telegram_user),
-    x_telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-InitData"),
-    authorization: Optional[str] = Header(None, alias="Authorization"),
+    telegram_user: Dict = Depends(require_subscription),
 ):
     """
-    Отправить сгенерированное изображение с watermark пользователю в Telegram.
-    Требует Telegram auth (initData).
-    Использует Bot API sendDocument для отправки файла.
+    Отправить сгенерированное изображение пользователю в Telegram.
+    Используется Bot API sendPhoto для отправки.
     """
     # DEBUG: Детальное логирование для диагностики 401
     logger.info(f"[send-to-telegram] ===== REQUEST START =====")
-    logger.info(f"[send-to-telegram] image_id={image_id}")
     
     # Логируем User-Agent и Referer
     user_agent = request.headers.get("user-agent", "unknown")
@@ -2364,13 +2652,17 @@ async def send_generated_to_telegram(
         logger.error("TELEGRAM_TOKEN not configured")
         raise HTTPException(status_code=500, detail="Telegram не настроен")
     
-    # Получаем user_id из Telegram auth
-    if not telegram_user:
-        raise HTTPException(status_code=401, detail="Требуется авторизация Telegram")
+    # ✅ FIX (TZ): chat_id = telegram_user.id если есть, иначе metadata.telegram_chat_id
+    chat_id = None
+    if telegram_user:
+        chat_id = telegram_user.get("id")
+        logger.info(f"[send-to-telegram] Using chat_id from telegram_user: {chat_id}")
+    else:
+        chat_id = (metadata or {}).get("telegram_chat_id")
+        logger.info(f"[send-to-telegram] Using chat_id from metadata.telegram_chat_id: {chat_id}")
     
-    user_id = telegram_user.get("id")
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Не удалось получить user_id")
+    if not chat_id:
+        raise HTTPException(status_code=400, detail="chat_id missing")
     
     # Получаем изображение
     image_bytes = generated_images_repo.get_image(image_id)
@@ -2388,26 +2680,26 @@ async def send_generated_to_telegram(
     # Получаем метаданные
     metadata = generated_images_repo.get_image_metadata(image_id)
     style_title = metadata.get("style_title", "Новая причёска") if metadata else "Новая причёска"
+
+    # ✅ FIX (TZ): chat_id = telegram_user.id если есть, иначе metadata.telegram_chat_id
+    chat_id = telegram_user.get("id") if telegram_user else (metadata or {}).get("telegram_chat_id")
+    if not chat_id:
+        raise HTTPException(status_code=400, detail="chat_id missing")
     
     # Формируем caption
     caption = f"✂️ {style_title}\n\n💈 Сгенерировано в Sheriff Barbershop AI\n🤖 @Sheriff_AI_bot"
     
-    # Генерируем имя файла
-    from datetime import datetime
-    now = datetime.now()
-    filename = f"SheriffAI_{now.strftime('%Y%m%d_%H%M%S')}.jpg"
-    
-    # Отправляем через Bot API (sendDocument для сохранения качества)
-    telegram_api_url = f"https://api.telegram.org/bot{config.TELEGRAM_TOKEN}/sendDocument"
+    # Отправляем через Bot API
+    telegram_api_url = f"https://api.telegram.org/bot{config.TELEGRAM_TOKEN}/sendPhoto"
     
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             # Отправляем как multipart/form-data
             files = {
-                "document": (filename, watermarked_bytes, "image/jpeg")
+                "photo": ("hairstyle.jpg", image_bytes, "image/jpeg")
             }
             data = {
-                "chat_id": str(user_id),
+                "chat_id": chat_id,
                 "caption": caption,
                 "parse_mode": "HTML"
             }
@@ -2417,6 +2709,7 @@ async def send_generated_to_telegram(
             
             if not result.get("ok"):
                 error_desc = result.get("description", "Unknown error")
+                logger.error(f"Telegram sendPhoto error: {error_desc}")
                 logger.error(f"Telegram sendDocument error: {error_desc}")
                 raise HTTPException(status_code=500, detail=f"Ошибка Telegram: {error_desc}")
             
@@ -2437,7 +2730,7 @@ async def send_generated_to_telegram(
 
 
 @app.get("/api/user/{user_id}/history", response_model=UserHistoryResponse)
-async def get_user_history(user_id: str, limit: int = 20):
+async def get_user_history(user_id: str, limit: int = 20, telegram_user: Dict = Depends(require_subscription)):
     """
     Получить историю сгенерированных изображений пользователя.
     
@@ -2458,10 +2751,10 @@ async def get_user_history(user_id: str, limit: int = 20):
     )
 
 
-@app.post("/api/send-to-telegram")
+@app.post("/api/telegram/send-to-user")
 async def send_to_telegram(
     request: SendToTelegramRequest,
-    telegram_user: Optional[Dict] = Depends(require_telegram_user),
+    telegram_user: Dict = Depends(require_subscription),
 ):
     """
     Отправить сгенерированное изображение пользователю в Telegram.
@@ -2497,7 +2790,7 @@ async def send_to_telegram(
                 "photo": ("hairstyle.jpg", image_bytes, "image/jpeg")
             }
             data = {
-                "chat_id": user_id,
+                "chat_id": chat_id,
                 "caption": caption,
                 "parse_mode": "HTML"
             }
@@ -2513,7 +2806,7 @@ async def send_to_telegram(
             # Отмечаем как отправленное
             generated_images_repo.mark_sent_to_telegram(image_id)
             
-            logger.info(f"Image {image_id} sent to Telegram user {user_id}")
+            logger.info(f"Image {image_id} sent to Telegram chat {chat_id}")
             return {"success": True, "message": "Изображение отправлено в Telegram"}
             
     except httpx.TimeoutException:

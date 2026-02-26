@@ -18,6 +18,7 @@ class Config:
     
     # Telegram
     TELEGRAM_TOKEN: str = os.getenv("TELEGRAM_TOKEN", "")
+    TELEGRAM_WEBHOOK_SECRET: str = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
     ADMIN_ID: Optional[int] = int(os.getenv("ADMIN_ID", "0")) or None
     
     # Google AI Studio
@@ -64,7 +65,7 @@ class Config:
     # Ограничения
     MAX_IMAGE_SIZE_MB: int = 8
     MAX_IMAGE_SIZE_BYTES: int = MAX_IMAGE_SIZE_MB * 1024 * 1024
-    RATE_LIMIT_SECONDS: int = 30
+    RATE_LIMIT_SECONDS: int = 5
     
     # Google AI Studio Images API
     IMAGES_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"

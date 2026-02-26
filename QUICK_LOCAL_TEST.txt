@@ -1,0 +1,132 @@
+╔═══════════════════════════════════════════════════════════════╗
+║           🧪 БЫСТРЫЙ ЛОКАЛЬНЫЙ ТЕСТ - ШПАРГАЛКА              ║
+╚═══════════════════════════════════════════════════════════════╝
+
+📋 ПОДГОТОВКА (один раз):
+
+1. Добавить TELEGRAM_WEBHOOK_SECRET в .env:
+   Add-Content .env "`nTELEGRAM_WEBHOOK_SECRET=test_secret_local_123"
+
+2. Установить зависимости frontend (если ещё не установлены):
+   cd frontend
+   npm install
+   cd ..
+
+═══════════════════════════════════════════════════════════════
+
+🚀 ЗАПУСК (2 окна PowerShell):
+
+┌─────────────────────────────────────────────────────────────┐
+│ ОКНО 1: BACKEND                                             │
+└─────────────────────────────────────────────────────────────┘
+
+.\.venv\Scripts\Activate.ps1
+uvicorn web_app:app --reload --host 127.0.0.1 --port 8000
+
+# Ожидается:
+# INFO: Uvicorn running on http://127.0.0.1:8000
+
+┌─────────────────────────────────────────────────────────────┐
+│ ОКНО 2: FRONTEND                                            │
+└─────────────────────────────────────────────────────────────┘
+
+cd frontend
+npm run dev
+
+# Ожидается:
+# ➜  Local:   http://localhost:5173/
+
+═══════════════════════════════════════════════════════════════
+
+✅ БЫСТРАЯ ПРОВЕРКА (в 3-м окне PowerShell):
+
+# 1. Backend health
+curl http://127.0.0.1:8000/health
+
+# 2. Styles API
+curl http://127.0.0.1:8000/api/styles
+
+# 3. Webhook endpoint (правильный секрет)
+curl -X POST http://127.0.0.1:8000/api/telegram/webhook/test_secret_local_123 `
+  -H "Content-Type: application/json" `
+  -d '{"update_id":1,"message":{"chat":{"id":123},"text":"/start"}}'
+# Ожидается: {"ok":true}
+
+# 4. Webhook endpoint (неправильный секрет)
+curl -X POST http://127.0.0.1:8000/api/telegram/webhook/wrong `
+  -H "Content-Type: application/json" `
+  -d '{"update_id":1}'
+# Ожидается: 403 Forbidden
+
+# 5. Открыть frontend в браузере
+Start-Process "http://localhost:5173"
+
+═══════════════════════════════════════════════════════════════
+
+🧪 ТЕСТ ЭКРАНА СОГЛАСИЯ:
+
+1. Открыть http://localhost:5173 в браузере
+2. F12 → Console → Выполнить:
+   localStorage.removeItem('sheriff_privacy_accepted')
+   location.reload()
+
+3. Выбрать стиль → Загрузить фото → Примерить
+4. Ожидается: Модальное окно с политикой
+5. Прокрутить до конца → Нажать "Я принимаю и продолжаю"
+6. Ожидается: Генерация начинается
+
+7. После генерации: "Попробовать ещё"
+8. Выбрать стиль → Загрузить фото → Примерить
+9. Ожидается: Модальное окно НЕ появляется
+
+10. Console → Проверить:
+    localStorage.getItem('sheriff_privacy_accepted')
+    // Ожидается: "true"
+
+═══════════════════════════════════════════════════════════════
+
+🔍 ЧТО ПРОВЕРЯТЬ В ЛОГАХ:
+
+Backend (окно 1):
+  ✅ "GET /api/styles HTTP/1.1" 200 OK
+  ✅ "POST /api/telegram/webhook/... HTTP/1.1" 200 OK
+  ✅ [webhook] Received update_id=...
+  ✅ [webhook] Processing /start for user ...
+  ❌ НЕТ: NameError, chat_id=None, 500 Error
+
+Frontend DevTools Console:
+  ✅ [HairstyleStudio] Loaded styles count: ...
+  ✅ [ResultComparison] Image loaded: result
+  ❌ НЕТ: Error, undefined в критичных местах
+
+═══════════════════════════════════════════════════════════════
+
+🛑 ОСТАНОВКА:
+
+Окно 1 (backend): Ctrl+C
+Окно 2 (frontend): Ctrl+C
+
+═══════════════════════════════════════════════════════════════
+
+✅ ЧЕКЛИСТ ПЕРЕД ДЕПЛОЕМ:
+
+[ ] Backend запускается без ошибок
+[ ] Frontend запускается без ошибок
+[ ] Экран согласия появляется при первой генерации
+[ ] Экран согласия НЕ появляется при повторной
+[ ] localStorage сохраняет согласие
+[ ] UX результата плавный
+[ ] Webhook endpoint работает (200 с секретом, 403 без)
+[ ] Нет ошибок в логах
+
+Если все ✅ → Можно деплоить!
+
+═══════════════════════════════════════════════════════════════
+
+📚 ПОЛНАЯ ДОКУМЕНТАЦИЯ:
+  • LOCAL_TEST_GUIDE.md .......... Подробная инструкция
+  • PRIVACY_CONSENT_UX.md ........ Описание изменений
+  • WEBHOOK_FIX.md ............... Webhook endpoint
+  • DOWNLOAD_CHAT_ID_FIX.md ...... Chat ID fix
+
+═══════════════════════════════════════════════════════════════

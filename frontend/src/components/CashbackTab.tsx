@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { ShinyButton } from './ui/shiny-button';
+import { PremiumButton } from './ui/PremiumButton';
 
 const MOCK_BALANCE = 1500;
 
@@ -45,18 +45,15 @@ export const CashbackTab: React.FC = () => {
 
       <div className="grid grid-cols-3 gap-3 text-center">
         <div className="glass-card p-3 rounded-xl">
-          <div className="text-2xl mb-1">✂️</div>
-          <div className="text-[10px] font-bold text-white/70 uppercase">Стрижки</div>
+          <div className="text-[10px] font-bold text-white/70 uppercase mb-2">Стрижки</div>
           <div className="text-amber-400 font-bold">5%</div>
         </div>
         <div className="glass-card p-3 rounded-xl">
-          <div className="text-2xl mb-1">🛍️</div>
-          <div className="text-[10px] font-bold text-white/70 uppercase">Товары</div>
+          <div className="text-[10px] font-bold text-white/70 uppercase mb-2">Товары</div>
           <div className="text-amber-400 font-bold">3%</div>
         </div>
         <div className="glass-card p-3 rounded-xl">
-          <div className="text-2xl mb-1">🎂</div>
-          <div className="text-[10px] font-bold text-white/70 uppercase">ДР</div>
+          <div className="text-[10px] font-bold text-white/70 uppercase mb-2">ДР</div>
           <div className="text-amber-400 font-bold">15%</div>
         </div>
       </div>
@@ -86,14 +83,14 @@ export const CashbackTab: React.FC = () => {
         </div>
       </div>
 
-      <ShinyButton 
+      <PremiumButton 
         onClick={handleExchange} 
         variant="primary" 
         fullWidth
         className="py-4 h-auto shadow-lg shadow-amber-500/20"
       >
         Потратить баллы
-      </ShinyButton>
+      </PremiumButton>
     </motion.div>
   );
 };

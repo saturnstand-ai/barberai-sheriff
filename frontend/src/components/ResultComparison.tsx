@@ -1,8 +1,8 @@
 import React, { useEffect, useState, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLiteModeContext } from '../hooks/useLiteMode';
-import { ShinyButton } from './ui/shiny-button';
-import { Download, RotateCcw } from 'lucide-react';
+import { PremiumButton } from './ui/PremiumButton';
+import { RotateCcw } from 'lucide-react';
 
 interface ResultComparisonProps {
   // Режим 1: одно изображение (оригинальный режим)
@@ -35,8 +35,6 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
 }) => {
   const [showOriginal, setShowOriginal] = useState(false);
   const [celebrate, setCelebrate] = useState(false);
-  const [longPressTimer, setLongPressTimer] = useState<number | null>(null);
-  const [isLongPressActive, setIsLongPressActive] = useState(false);
   // Lite mode context доступен для будущих оптимизаций
   useLiteModeContext();
   
@@ -68,7 +66,7 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
     return (
       <div className="text-center p-8 bg-red-500/10 border border-red-500/30 rounded-lg">
         <p className="text-red-400">Ошибка: результаты не получены. Попробуйте ещё раз.</p>
-        <ShinyButton onClick={onTryAnother} variant="secondary" className="mt-4 h-auto py-2 text-sm">Попробовать снова</ShinyButton>
+        <PremiumButton onClick={onTryAnother} variant="secondary" className="mt-4 h-auto py-2 text-sm">Попробовать снова</PremiumButton>
       </div>
     );
   }
@@ -78,7 +76,7 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
     return (
       <div className="text-center p-8 bg-red-500/10 border border-red-500/30 rounded-lg">
         <p className="text-red-400">Ошибка: результат не получен. Попробуйте ещё раз.</p>
-        <ShinyButton onClick={onTryAnother} variant="secondary" className="mt-4 h-auto py-2 text-sm">Попробовать снова</ShinyButton>
+        <PremiumButton onClick={onTryAnother} variant="secondary" className="mt-4 h-auto py-2 text-sm">Попробовать снова</PremiumButton>
       </div>
     );
   }
@@ -104,18 +102,36 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
           )}
         </AnimatePresence>
 
+        {/* Apple-style segmented control for ДО/ПОСЛЕ toggle */}
+        <div className="flex justify-center">
+          <div className="inline-flex p-1 bg-black/40 backdrop-blur-md rounded-xl border border-white/10">
+            <button
+              onClick={() => setShowOriginal(false)}
+              className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all duration-200 ${
+                !showOriginal
+                  ? 'bg-white/90 text-black shadow-lg'
+                  : 'text-white/60 hover:text-white/80'
+              }`}
+            >
+              ПОСЛЕ
+            </button>
+            <button
+              onClick={() => setShowOriginal(true)}
+              className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all duration-200 ${
+                showOriginal
+                  ? 'bg-white/90 text-black shadow-lg'
+                  : 'text-white/60 hover:text-white/80'
+              }`}
+            >
+              ДО
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 gap-4">
           {/* Фронтальный ракурс */}
           <motion.div 
-            className="relative rounded-2xl border border-white/10 bg-black/60 shadow-2xl shadow-black/60"
-            animate={celebrate ? {
-              boxShadow: [
-                '0 0 20px rgba(251, 191, 36, 0.3)',
-                '0 0 40px rgba(251, 191, 36, 0.6)',
-                '0 0 20px rgba(251, 191, 36, 0.3)'
-              ]
-            } : {}}
-            transition={{ duration: 1.5, ease: "easeInOut" }}
+            className="relative rounded-2xl border border-white/10 bg-black/60"
           >
             <div className="relative aspect-square flex items-center justify-center p-2">
               <AnimatePresence mode="wait">
@@ -135,69 +151,28 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
                 />
               </AnimatePresence>
 
-              <div className="absolute inset-x-3 top-3 flex justify-between text-[10px] font-semibold text-white/80 pointer-events-none z-20">
-                <span className="px-2 py-0.5 rounded-full bg-amber-400/90 text-black shadow-lg">
-                  📷 Спереди
+              <div className="absolute inset-x-3 top-3 flex justify-between text-[11px] font-semibold pointer-events-none z-20">
+                <span className="px-2.5 py-1 rounded-lg bg-black/60 text-white/90 backdrop-blur-sm border border-white/10 shadow-lg">
+                  Спереди
                 </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] shadow-lg ${
-                    showOriginal ? 'bg-white/70 text-black' : 'bg-black/50'
+                <motion.span
+                  key={showOriginal ? 'front-before' : 'front-after'}
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
+                  className={`px-2.5 py-1 rounded-lg backdrop-blur-md border shadow-lg ${
+                    showOriginal ? 'bg-white/90 text-black border-white/40' : 'bg-black/60 text-white/90 border-white/10'
                   }`}
                 >
-                  {showOriginal ? 'BEFORE' : 'AFTER'}
-                </span>
+                  {showOriginal ? 'ДО' : 'ПОСЛЕ'}
+                </motion.span>
               </div>
-
-              <div
-                className="absolute inset-0 z-10 cursor-pointer active:cursor-grabbing"
-                style={{ touchAction: isLongPressActive ? 'none' : 'pan-y' }}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  const timer = setTimeout(() => {
-                    setIsLongPressActive(true);
-                    setShowOriginal(true);
-                  }, 200);
-                  setLongPressTimer(timer);
-                }}
-                onPointerUp={() => {
-                  if (longPressTimer) {
-                    clearTimeout(longPressTimer);
-                    setLongPressTimer(null);
-                  }
-                  setIsLongPressActive(false);
-                  setShowOriginal(false);
-                }}
-                onPointerLeave={() => {
-                  if (longPressTimer) {
-                    clearTimeout(longPressTimer);
-                    setLongPressTimer(null);
-                  }
-                  setIsLongPressActive(false);
-                  setShowOriginal(false);
-                }}
-                onPointerCancel={() => {
-                  if (longPressTimer) {
-                    clearTimeout(longPressTimer);
-                    setLongPressTimer(null);
-                  }
-                  setIsLongPressActive(false);
-                  setShowOriginal(false);
-                }}
-              />
             </div>
           </motion.div>
 
           {/* Профильный ракурс */}
           <motion.div 
-            className="relative rounded-2xl border border-white/10 bg-black/60 shadow-xl shadow-black/60"
-            animate={celebrate ? {
-              boxShadow: [
-                '0 0 15px rgba(168, 85, 247, 0.25)',
-                '0 0 30px rgba(168, 85, 247, 0.5)',
-                '0 0 15px rgba(168, 85, 247, 0.25)'
-              ]
-            } : {}}
-            transition={{ duration: 1.2, ease: "easeInOut", delay: 0.15 }}
+            className="relative rounded-2xl border border-white/10 bg-black/60"
           >
             <div className="relative aspect-square flex items-center justify-center p-2">
               <AnimatePresence mode="wait">
@@ -217,55 +192,22 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
                 />
               </AnimatePresence>
 
-              <div className="absolute inset-x-3 top-3 flex justify-between text-[10px] font-semibold text-white/80 pointer-events-none z-20">
-                <span className="px-2 py-0.5 rounded-full bg-purple-400/90 text-black shadow-lg">
-                  📷 Сбоку
+              <div className="absolute inset-x-3 top-3 flex justify-between text-[11px] font-semibold pointer-events-none z-20">
+                <span className="px-2.5 py-1 rounded-lg bg-black/60 text-white/90 backdrop-blur-sm border border-white/10 shadow-lg">
+                  Сбоку
                 </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] shadow-lg ${
-                    showOriginal ? 'bg-white/70 text-black' : 'bg-black/50'
+                <motion.span
+                  key={showOriginal ? 'profile-before' : 'profile-after'}
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
+                  className={`px-2.5 py-1 rounded-lg backdrop-blur-md border shadow-lg ${
+                    showOriginal ? 'bg-white/90 text-black border-white/40' : 'bg-black/60 text-white/90 border-white/10'
                   }`}
                 >
-                  {showOriginal ? 'BEFORE' : 'AFTER'}
-                </span>
+                  {showOriginal ? 'ДО' : 'ПОСЛЕ'}
+                </motion.span>
               </div>
-
-              <div
-                className="absolute inset-0 z-10 cursor-pointer active:cursor-grabbing"
-                style={{ touchAction: isLongPressActive ? 'none' : 'pan-y' }}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  const timer = setTimeout(() => {
-                    setIsLongPressActive(true);
-                    setShowOriginal(true);
-                  }, 200);
-                  setLongPressTimer(timer);
-                }}
-                onPointerUp={() => {
-                  if (longPressTimer) {
-                    clearTimeout(longPressTimer);
-                    setLongPressTimer(null);
-                  }
-                  setIsLongPressActive(false);
-                  setShowOriginal(false);
-                }}
-                onPointerLeave={() => {
-                  if (longPressTimer) {
-                    clearTimeout(longPressTimer);
-                    setLongPressTimer(null);
-                  }
-                  setIsLongPressActive(false);
-                  setShowOriginal(false);
-                }}
-                onPointerCancel={() => {
-                  if (longPressTimer) {
-                    clearTimeout(longPressTimer);
-                    setLongPressTimer(null);
-                  }
-                  setIsLongPressActive(false);
-                  setShowOriginal(false);
-                }}
-              />
             </div>
           </motion.div>
         </div>
@@ -273,24 +215,23 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
           {/* Кнопки действий */}
           <div className="space-y-3">
             {/* Кнопка скачать */}
-            <ShinyButton
+            <PremiumButton
               fullWidth
               onClick={onDownload}
               variant="primary"
             >
-              <Download className="w-5 h-5" />
-              Показать барберу (Скачать)
-            </ShinyButton>
+              Скачать в Telegram
+            </PremiumButton>
 
             {/* Кнопка попробовать ещё */}
-            <ShinyButton
+            <PremiumButton
               fullWidth
               onClick={onTryAnother}
               variant="secondary"
             >
               <RotateCcw className="w-5 h-5" />
               Попробовать другой вариант
-            </ShinyButton>
+            </PremiumButton>
           </div>
         </motion.div>
       );
@@ -300,6 +241,33 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
     // Оптимизировано для мобильных устройств (Android Telegram)
     return (
       <div className="space-y-4">
+        {/* Apple-style segmented control for ДО/ПОСЛЕ toggle */}
+        {originalImage && (
+          <div className="flex justify-center">
+            <div className="inline-flex p-1 bg-black/40 backdrop-blur-md rounded-xl border border-white/10">
+              <button
+                onClick={() => setShowOriginal(false)}
+                className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all duration-200 ${
+                  !showOriginal
+                    ? 'bg-white/90 text-black shadow-lg'
+                    : 'text-white/60 hover:text-white/80'
+                }`}
+              >
+                ПОСЛЕ
+              </button>
+              <button
+                onClick={() => setShowOriginal(true)}
+                className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all duration-200 ${
+                  showOriginal
+                    ? 'bg-white/90 text-black shadow-lg'
+                    : 'text-white/60 hover:text-white/80'
+                }`}
+              >
+                ДО
+              </button>
+            </div>
+          </div>
+        )}
         {/* Результат - главный фокус */}
         <div className="flex flex-col items-center">
         <div 
@@ -330,58 +298,25 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
                   }}
                 />
               </AnimatePresence>
-              {/* Overlay для hold-to-compare */}
+              {/* Enhanced Badge показывающий ДО/ПОСЛЕ - more visible and premium */}
               {originalImage && (
-                <div
-                  className="absolute inset-0 z-10 cursor-pointer"
-                  style={{ touchAction: isLongPressActive ? 'none' : 'pan-y' }}
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    const timer = setTimeout(() => {
-                      setIsLongPressActive(true);
-                      setShowOriginal(true);
-                    }, 200);
-                    setLongPressTimer(timer);
-                  }}
-                  onPointerUp={() => {
-                    if (longPressTimer) {
-                      clearTimeout(longPressTimer);
-                      setLongPressTimer(null);
-                    }
-                    setIsLongPressActive(false);
-                    setShowOriginal(false);
-                  }}
-                  onPointerLeave={() => {
-                    if (longPressTimer) {
-                      clearTimeout(longPressTimer);
-                      setLongPressTimer(null);
-                    }
-                    setIsLongPressActive(false);
-                    setShowOriginal(false);
-                  }}
-                  onPointerCancel={() => {
-                    if (longPressTimer) {
-                      clearTimeout(longPressTimer);
-                      setLongPressTimer(null);
-                    }
-                    setIsLongPressActive(false);
-                    setShowOriginal(false);
-                  }}
-                />
-              )}
-              {/* Badge показывающий BEFORE/AFTER */}
-              {originalImage && (
-                <div className="absolute top-3 right-3 z-20 pointer-events-none">
-                  <motion.span 
+                <div className="absolute top-4 right-4 z-20 pointer-events-none">
+                  <motion.div
                     key={showOriginal ? 'badge-before' : 'badge-after'}
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    className={`px-2 py-1 rounded-full text-xs font-semibold shadow-lg ${
-                      showOriginal ? 'bg-white/80 text-black' : 'bg-black/60 text-white'
+                    initial={{ opacity: 0, scale: 0.85, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
+                    className={`px-3.5 py-1.5 rounded-xl text-sm font-semibold tracking-wide backdrop-blur-md border shadow-lg ${
+                      showOriginal 
+                        ? 'bg-white/90 text-black border-white/40 shadow-[0_4px_12px_rgba(255,255,255,0.25)]' 
+                        : 'bg-black/70 text-white border-white/20 shadow-[0_4px_12px_rgba(0,0,0,0.4)]'
                     }`}
+                    style={{
+                      textShadow: showOriginal ? '0 1px 2px rgba(0,0,0,0.1)' : '0 1px 2px rgba(0,0,0,0.3)'
+                    }}
                   >
                     {showOriginal ? 'ДО' : 'ПОСЛЕ'}
-                  </motion.span>
+                  </motion.div>
                 </div>
               )}
             </>
@@ -389,35 +324,27 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
             <div className="py-20 text-white/40">Загрузка...</div>
           )}
         </div>
-        
-        <div className="absolute top-4 inset-x-0 text-center z-20 pointer-events-none">
-            <span className="inline-block px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-medium text-white/90 border border-white/10 shadow-lg">
-              Нажмите и удерживайте фото, чтобы сравнить
-            </span>
-          </div>
       </div>
 
       {/* Кнопки действий - всегда видны */}
       <div className="space-y-3 pb-safe">
-        {/* Кнопка скачать - теперь на всю ширину */}
-        <ShinyButton
+        <PremiumButton
           fullWidth
           onClick={onDownload}
           variant="primary"
         >
-          <Download className="w-5 h-5" />
-          Показать барберу (Скачать)
-        </ShinyButton>
+          Скачать в Telegram
+        </PremiumButton>
 
         {/* Кнопка попробовать ещё */}
-        <ShinyButton
+        <PremiumButton
           fullWidth
           onClick={onTryAnother}
           variant="secondary"
         >
           <RotateCcw className="w-5 h-5" />
           Попробовать другой вариант
-        </ShinyButton>
+        </PremiumButton>
       </div>
     </div>
   );
@@ -425,4 +352,3 @@ const ResultComparisonComponent: React.FC<ResultComparisonProps> = ({
 
 // Мемоизируем для предотвращения лишних ре-рендеров
 export const ResultComparison = memo(ResultComparisonComponent);
-

@@ -239,6 +239,18 @@ export const HAIRSTYLE_CONFIGS: HairstyleConfig[] = [
         vibe: "messy"
     },
     {
+        id: "buzz_cut",
+        title: "Buzz Cut",
+        label: "Buzz Cut",
+        description: "Buzz cut hairstyle, very short clipper cut, clean and low maintenance, classic barbershop cut",
+        previewImage: "/styles/catalog/buzz-cut.jpg",
+        tags: ["Универсальная", "Практичная", "Минималистичная"],
+        shortDescription: "Короткая стрижка машинкой — универсальный выбор для тех, кто ценит практичность и стиль.",
+        variations: "Лысина (под ноль) / Buzz Cut / Отросший Buzz Cut",
+        length: "short",
+        vibe: "classic"
+    },
+    {
         id: "buzz",
         title: "Бокс",
         label: "Buzz cut",
@@ -271,7 +283,6 @@ export const STYLE_ID_MAP: Record<string, string> = {
     "fade_low": "fade",
     "fade_mid": "fade",
     "fade_high": "fade",
-    "buzz_cut": "buzz",
     "slickback": "slick_back",
     "slick": "slick_back",
     "messystyle": "messy_style",

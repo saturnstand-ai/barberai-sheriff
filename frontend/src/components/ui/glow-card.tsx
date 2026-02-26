@@ -75,20 +75,20 @@ const GlowCardComponent: React.FC<GlowCardProps> = ({
       "--spread": spread,
       "--radius": "16",
       "--border": "1",
-      "--backdrop": "rgba(5, 5, 9, 0.9)",
-      "--backup-border": "rgba(255, 255, 255, 0.1)", // Neutral border instead of gold
+      "--backdrop": "rgba(14, 14, 14, 0.98)",
+      "--backup-border": "rgba(255, 255, 255, 0.06)", // Minimal contrast border
       "--size": "280",
       "--outer": "1",
       "--border-size": "calc(var(--border, 1) * 1px)",
       "--spotlight-size": "calc(var(--size, 150) * 1px)",
       "--hue": "calc(var(--base) + (var(--xp, 0) * var(--spread, 0)))",
       backgroundImage: `
-        linear-gradient(180deg, rgba(5,5,9,0.95) 0%, rgba(15,15,18,0.9) 100%),
+        linear-gradient(145deg, rgba(14,14,14,0.98) 0%, rgba(20,20,20,0.95) 100%),
         radial-gradient(
           var(--spotlight-size) var(--spotlight-size) at
           calc(var(--x, 50) * 1px)
           calc(var(--y, 50) * 1px),
-          hsl(var(--hue, 45) 80% 60% / 0.2), transparent
+          hsl(var(--hue, 45) 70% 50% / 0.06), transparent
         )
       `,
       backgroundColor: "var(--backdrop, transparent)",

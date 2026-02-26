@@ -6,7 +6,7 @@ import { hapticFeedback, notificationFeedback, isTelegramWebApp } from '../utils
 import type { HairQuizAnswers, HairQuizVariant } from '../types';
 import { Loader } from '../components/Loader';
 import { GlowCard } from '../components/ui/glow-card';
-import { ShinyButton } from '../components/ui/shiny-button';
+import { PremiumButton } from '../components/ui/PremiumButton';
 import { getHairstyleConfig } from '../config/hairstyles';
 
 interface HairQuizPageProps {
@@ -17,80 +17,80 @@ interface HairQuizPageProps {
 const QUESTIONS = [
   {
     id: 'styling_direction',
-    label: 'Как ты обычно укладываешь волосы?',
+    label: 'Как вы обычно укладываете волосы?',
     options: [
-      { value: 'back', label: 'Назад', icon: '⬆️' },
-      { value: 'forward', label: 'Вперёд (на лоб)', icon: '⬇️' },
-      { value: 'side', label: 'На бок', icon: '↗️' },
-      { value: 'none', label: 'По-разному / не укладываю', icon: '🔄' },
+      { value: 'back', label: 'Назад', icon: '' },
+      { value: 'forward', label: 'Вперёд', icon: '' },
+      { value: 'side', label: 'На бок', icon: '' },
+      { value: 'none', label: 'Не укладываю', icon: '' },
     ],
   },
   {
     id: 'fringe_preference',
-    label: 'Хочешь закрывать лоб чёлкой?',
+    label: 'Предпочитаете закрывать лоб?',
     options: [
-      { value: 'yes', label: 'Да, хочу чёлку', icon: '✅' },
-      { value: 'no', label: 'Нет, лоб открыт', icon: '❌' },
-      { value: 'unsure', label: 'Не знаю, подскажите', icon: '🤔' },
+      { value: 'yes', label: 'Да, с чёлкой', icon: '' },
+      { value: 'no', label: 'Нет, лоб открыт', icon: '' },
+      { value: 'unsure', label: 'Не уверен', icon: '' },
     ],
   },
   {
     id: 'top_length',
-    label: 'Какую длину сверху предпочитаешь?',
+    label: 'Длина волос сверху?',
     options: [
-      { value: 'short', label: 'Коротко (до 3 см)', icon: '✂️' },
-      { value: 'medium', label: 'Средне (3–7 см)', icon: '📏' },
-      { value: 'long', label: 'Длиннее (7+ см)', icon: '💇' },
+      { value: 'short', label: 'Короткая (до 3 см)', icon: '' },
+      { value: 'medium', label: 'Средняя (3–7 см)', icon: '' },
+      { value: 'long', label: 'Длинная (7+ см)', icon: '' },
     ],
   },
   {
     id: 'sides_style',
     label: 'Как стричь бока и затылок?',
     options: [
-      { value: 'skin', label: 'Очень коротко (в ноль / Skin Fade)', icon: '🪒' },
-      { value: 'short_fade', label: 'Коротко (низкий/средний фейд)', icon: '📐' },
-      { value: 'medium', label: 'Средняя длина (без «в ноль»)', icon: '✂️' },
-      { value: 'long_sides', label: 'Длинно по бокам (ножницы, мягкий переход)', icon: '💈' },
-      { value: 'natural', label: 'Максимально натурально (без фейда, всё ровно)', icon: '🌿' },
+      { value: 'skin', label: 'Очень коротко (skin fade)', icon: '' },
+      { value: 'short_fade', label: 'Коротко (низкий/средний фейд)', icon: '' },
+      { value: 'medium', label: 'Средняя длина', icon: '' },
+      { value: 'long_sides', label: 'Длинно (мягкий переход)', icon: '' },
+      { value: 'natural', label: 'Естественно (без фейда)', icon: '' },
     ],
   },
   {
     id: 'styling_time',
-    label: 'Сколько времени готов тратить на укладку?',
+    label: 'Время на укладку?',
     options: [
-      { value: 'minimal', label: '0–2 минуты (без укладки)', icon: '⚡' },
-      { value: 'moderate', label: '3–7 минут', icon: '⏱️' },
-      { value: 'extended', label: '10+ минут (готов заморочиться)', icon: '🎨' },
+      { value: 'minimal', label: '0–2 минуты', icon: '' },
+      { value: 'moderate', label: '3–7 минут', icon: '' },
+      { value: 'extended', label: '10+ минут', icon: '' },
     ],
   },
   {
     id: 'hair_type',
-    label: 'Какая у тебя текстура волос?',
+    label: 'Текстура волос?',
     options: [
-      { value: 'straight', label: 'Прямые', icon: '📏' },
-      { value: 'wavy', label: 'Волнистые', icon: '🌊' },
-      { value: 'curly', label: 'Кудрявые / вьющиеся', icon: '🌀' },
+      { value: 'straight', label: 'Прямые', icon: '' },
+      { value: 'wavy', label: 'Волнистые', icon: '' },
+      { value: 'curly', label: 'Кудрявые', icon: '' },
     ],
   },
   {
     id: 'face_shape',
-    label: 'Форма лица (примерно)',
+    label: 'Форма лица?',
     options: [
-      { value: 'oval', label: 'Овальное', icon: '🥚' },
-      { value: 'round', label: 'Круглое', icon: '⭕' },
-      { value: 'square', label: 'Квадратное', icon: '⬜' },
-      { value: 'rectangular', label: 'Прямоугольное / вытянутое', icon: '📐' },
-      { value: 'triangle', label: 'Треугольное', icon: '🔺' },
-      { value: 'heart', label: 'Сердцевидное', icon: '❤️' },
+      { value: 'oval', label: 'Овальное', icon: '' },
+      { value: 'round', label: 'Круглое', icon: '' },
+      { value: 'square', label: 'Квадратное', icon: '' },
+      { value: 'rectangular', label: 'Прямоугольное', icon: '' },
+      { value: 'triangle', label: 'Треугольное', icon: '' },
+      { value: 'heart', label: 'Сердцевидное', icon: '' },
     ],
   },
   {
     id: 'beard',
-    label: 'Носишь бороду?',
+    label: 'Стиль бороды?',
     options: [
-      { value: 'none', label: 'Нет / гладко', icon: '😶' },
-      { value: 'stubble', label: 'Щетина / короткая', icon: '🧔' },
-      { value: 'full', label: 'Средняя / длинная', icon: '🧔‍♂️' },
+      { value: 'none', label: 'Без бороды', icon: '' },
+      { value: 'stubble', label: 'Щетина', icon: '' },
+      { value: 'full', label: 'Средняя/длинная', icon: '' },
     ],
   },
 ];
@@ -142,7 +142,9 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
       if (response.variants && response.variants.length > 0) {
         setVariants(response.variants);
         setShowResults(true);
-        toast.success(`Отлично! Мы нашли ${response.variants.length} вариантов.`);
+        const count = response.variants.length;
+        const word = count === 1 ? 'вариант' : count < 5 ? 'варианта' : 'вариантов';
+        toast.success(`Отлично! Мы нашли ${count} ${word}.`);
         if (isTelegramWebApp()) notificationFeedback('success');
       } else {
         toast.error('Мы не нашли идеальных совпадений.\nПопробуйте немного изменить ответы.');
@@ -173,11 +175,11 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
           animate={{ opacity: 1, y: 0 }}
           className="text-center space-y-2"
         >
-          <h2 className="text-2xl font-bold text-white">
-            🎯 Тебе подойдут {variants.length} {variants.length === 1 ? 'вариант' : variants.length < 5 ? 'варианта' : 'вариантов'}
+          <h2 className="text-2xl font-medium text-white tracking-tight">
+            Найдено {variants.length} {variants.length === 1 ? 'вариант' : variants.length < 5 ? 'варианта' : 'вариантов'}
           </h2>
           <p className="text-sm text-sheriff-text-secondary">
-            AI подобрал стрижки под твои предпочтения. Нажми «Примерить» — и посмотри, как это будет выглядеть на тебе!
+            Выберите стиль, чтобы увидеть результат
           </p>
         </motion.div>
 
@@ -212,9 +214,9 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
                             const displayTitle = styleConfig?.title || variant.title;
                             return (
                               <>
-                                <h3 className="text-xl font-bold text-white mb-2">{displayTitle}</h3>
+                                <h3 className="text-lg font-medium text-white mb-2 tracking-tight leading-snug">{displayTitle}</h3>
                                 {styleConfig?.shortDescription && (
-                                  <p className="text-xs text-sheriff-text-secondary/70 mb-2">
+                                  <p className="text-sm text-white/65 mb-2 leading-relaxed">
                                     {styleConfig.shortDescription}
                                   </p>
                                 )}
@@ -222,7 +224,7 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
                             );
                           })()}
                           {(variant.reason || variant.description) && (
-                            <p className="text-xs text-sheriff-accent/80 mb-3 leading-relaxed italic">
+                            <p className="text-xs text-white/50 mb-3 leading-relaxed">
                               {variant.reason || variant.description}
                             </p>
                           )}
@@ -231,7 +233,7 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
                               {variant.tags.map((tag, i) => (
                                 <span
                                   key={i}
-                                  className="px-2 py-1 rounded-full bg-sheriff-accent/10 text-sheriff-accent text-xs font-medium border border-sheriff-accent/20"
+                                  className="px-2 py-1 rounded-full bg-white/5 text-white/60 text-[10px] font-medium border border-white/10"
                                 >
                                   {tag}
                                 </span>
@@ -240,16 +242,18 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
                           )}
                         </div>
                         {!variant.reference_image_url && (
-                          <div className="text-2xl">✂️</div>
+                          <div className="text-[10px] text-white/30 leading-tight text-right max-w-[80px]">
+                            Предпросмотр будет доступен после генерации
+                          </div>
                         )}
                       </div>
-                      <ShinyButton
+                      <PremiumButton
                         fullWidth
                         variant="primary"
                         onClick={() => handleVariantSelect(variant)}
                       >
                         Примерить на мне
-                      </ShinyButton>
+                      </PremiumButton>
                     </div>
                   </motion.div>
                 </GlowCard>
@@ -259,13 +263,13 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
         </div>
 
         {onBack && (
-          <ShinyButton
+          <PremiumButton
             fullWidth
             variant="secondary"
             onClick={onBack}
           >
             Назад к вопросам
-          </ShinyButton>
+          </PremiumButton>
         )}
       </div>
     );
@@ -274,7 +278,7 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
   // Loading View
   if (isLoading) {
     return (
-      <Loader text="AI-барбер подбирает стрижки..." />
+      <Loader text="Подбираем стрижки..." />
     );
   }
 
@@ -287,9 +291,9 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
         animate={{ opacity: 1, y: 0 }}
         className="text-center space-y-2"
       >
-        <h2 className="text-2xl font-bold text-white">Подбор стрижки</h2>
+        <h2 className="text-2xl font-medium text-white tracking-tight">Подбор стиля</h2>
         <p className="text-sm text-sheriff-text-secondary">
-          Ответьте на вопросы, и AI подберёт идеальные варианты
+          Ответьте на несколько вопросов для персональных рекомендаций
         </p>
         
         {/* Progress Bar */}
@@ -297,16 +301,24 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
           <div className="flex items-center justify-center gap-3 text-xs text-sheriff-muted">
             <span>Вопрос {currentQuestionIndex + 1} из {QUESTIONS.length}</span>
           </div>
-          <div className="flex gap-1.5 mt-3 justify-center">
+          <div className="flex gap-2 mt-3 justify-center">
             {QUESTIONS.map((_, i) => (
               <motion.div
                 key={i}
                 initial={false}
                 animate={{
-                  backgroundColor: i <= currentQuestionIndex ? '#d4af37' : 'rgba(255,255,255,0.1)',
-                  boxShadow: i <= currentQuestionIndex ? '0 0 10px rgba(212,175,55,0.5)' : 'none',
+                  opacity: i <= currentQuestionIndex ? 1 : 0.25,
                 }}
-                className="h-1.5 w-8 rounded-full transition-all duration-300"
+                transition={{ duration: 0.4, ease: [0.25, 0.1, 0.25, 1] }}
+                className="h-1 w-8 rounded-full relative overflow-hidden"
+                style={{
+                  background: i <= currentQuestionIndex 
+                    ? 'linear-gradient(90deg, rgba(139,115,85,0.6) 0%, rgba(111,90,62,0.5) 100%)'
+                    : 'rgba(255,255,255,0.08)',
+                  boxShadow: i <= currentQuestionIndex 
+                    ? '0 0 8px rgba(139,115,85,0.15), inset 0 1px 0 rgba(139,115,85,0.2)'
+                    : 'inset 0 1px 0 rgba(255,255,255,0.03)'
+                }}
               />
             ))}
           </div>
@@ -317,40 +329,65 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
       <AnimatePresence mode="wait">
         <motion.div
           key={currentQuestionIndex}
-          initial={{ opacity: 0, x: 30 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -30 }}
-          transition={{ duration: 0.25, ease: "easeOut" }}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
         >
           <GlowCard glowColor="gold" customSize className="overflow-visible">
-            <h3 className="text-lg font-bold text-white mb-4">{currentQuestion.label}</h3>
+            <h3 className="text-lg font-medium text-white mb-4 tracking-tight">{currentQuestion.label}</h3>
             <div className="space-y-2.5">
               {currentQuestion.options.map((option) => {
                 const isSelected = answers[currentQuestion.id as keyof HairQuizAnswers] === option.value;
                 return (
                   <motion.button
                     key={option.value}
-                    whileHover={{ scale: 1.01, x: 4 }}
-                    whileTap={{ scale: 0.99 }}
+                    whileHover={{ scale: 1.001, y: -0.5 }}
+                    whileTap={{ scale: 0.985 }}
                     onClick={() => handleAnswer(option.value)}
-                    className={`w-full text-left p-4 rounded-xl border transition-all duration-200 ${isSelected
-                        ? 'border-sheriff-accent/70 bg-sheriff-accent/10 shadow-[0_0_20px_rgba(212,175,55,0.15)]'
-                        : 'border-sheriff-border bg-sheriff-bg hover:border-sheriff-border-hover hover:bg-white/5'
-                      }`}
+                    className="w-full text-left p-4 rounded-2xl"
+                    style={{
+                      background: isSelected
+                        ? 'linear-gradient(145deg, rgba(14,14,14,0.98) 0%, rgba(20,20,20,0.95) 100%)'
+                        : 'linear-gradient(145deg, rgba(14,14,14,0.95) 0%, rgba(20,20,20,0.92) 100%)',
+                      border: isSelected
+                        ? '1px solid rgba(255,255,255,0.12)'
+                        : '1px solid rgba(255,255,255,0.06)',
+                      boxShadow: isSelected
+                        ? 'inset 0 1px 0 rgba(255,255,255,0.06), 0 2px 8px rgba(0,0,0,0.35)'
+                        : 'inset 0 1px 0 rgba(255,255,255,0.04), 0 2px 8px rgba(0,0,0,0.3)',
+                      transition: 'all 220ms cubic-bezier(0.25, 0.1, 0.25, 1)',
+                      willChange: 'transform'
+                    }}
                   >
                     <div className="flex items-center gap-3">
-                      <span className="text-2xl">{option.icon}</span>
-                      <span className={`font-medium ${isSelected ? 'text-sheriff-accent' : 'text-white'}`}>
+                      <div 
+                        className="w-1.5 h-1.5 rounded-full transition-all duration-220"
+                        style={{
+                          background: isSelected ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.2)',
+                          boxShadow: isSelected ? '0 0 4px rgba(255,255,255,0.3)' : 'none'
+                        }}
+                      />
+                      <span className="font-medium flex-1" style={{ color: isSelected ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.75)' }}>
                         {option.label}
                       </span>
                       {isSelected && (
-                        <motion.span
-                          initial={{ scale: 0 }}
-                          animate={{ scale: 1 }}
-                          className="ml-auto text-sheriff-accent"
+                        <motion.div
+                          initial={{ scale: 0, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={{ 
+                            type: "spring",
+                            stiffness: 450,
+                            damping: 28
+                          }}
+                          className="w-5 h-5 rounded-full flex items-center justify-center"
+                          style={{
+                            background: 'rgba(255,255,255,0.1)',
+                            border: '1px solid rgba(255,255,255,0.2)'
+                          }}
                         >
-                          ✓
-                        </motion.span>
+                          <span style={{ color: 'rgba(255,255,255,0.85)', fontSize: '11px', fontWeight: 600 }}>✓</span>
+                        </motion.div>
                       )}
                     </div>
                   </motion.button>
@@ -361,14 +398,14 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
             {/* Back Button */}
             {currentQuestionIndex > 0 && (
               <div className="mt-6">
-                <ShinyButton
+                <PremiumButton
                   variant="secondary"
                   fullWidth
                   onClick={handleBack}
                   className="py-2 text-sm h-auto"
                 >
                   ← Вернуться назад
-                </ShinyButton>
+                </PremiumButton>
               </div>
             )}
           </GlowCard>
@@ -383,13 +420,13 @@ export const HairQuizPage: React.FC<HairQuizPageProps> = ({ onVariantSelect, onB
           className="fixed inset-x-0 bottom-20 flex justify-center pointer-events-none px-4"
         >
           <div className="w-full max-w-md pointer-events-auto">
-            <ShinyButton
+            <PremiumButton
               fullWidth
               variant="primary"
               onClick={handleSubmit}
             >
-              ✨ Подобрать стрижки
-            </ShinyButton>
+              Подобрать стрижки
+            </PremiumButton>
           </div>
         </motion.div>
       )}

@@ -46,7 +46,8 @@ export interface TryHairstyleDualResponse {
   front_image_url: string;
   profile_image_url: string;
   mode: string;
-  style_title: string;
+  style_title?: string;
+  generated_image_id?: string;  // Для отправки в Telegram
 }
 
 export interface TelegramUser {
@@ -178,7 +179,7 @@ export interface HairFaqResponse {
 
 // ============== ТИПЫ ДЛЯ FAQ-ЧАТА ==============
 
-export type ChatMessageRole = 'user' | 'assistant';
+export type ChatMessageRole = 'user' | 'assistant' | 'assistant-thinking';
 
 export interface ChatMessage {
   id: string;
@@ -199,6 +200,16 @@ export interface GeneratedImage {
   image_url: string;
   created_at: string;
   sent_to_telegram?: boolean;
+}
+
+// ============== ТИПЫ ДЛЯ AI-ПРЕСЕТОВ ==============
+
+export interface AiPreset {
+  id: string;
+  title: string;
+  systemPrompt: string;
+  requiresPhoto?: boolean;
+  initialMessage?: string;
 }
 
 

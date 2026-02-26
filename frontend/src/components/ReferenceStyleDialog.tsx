@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { ShinyButton } from './ui/shiny-button';
+import { PremiumButton } from './ui/PremiumButton';
 
 interface ReferenceStyleDialogProps {
   isOpen: boolean;
@@ -98,7 +98,7 @@ export const ReferenceStyleDialog: React.FC<ReferenceStyleDialogProps> = ({ isOp
                       {selfiePreview ? (
                         <div className="flex items-center gap-4">
                           <img src={selfiePreview} className="w-16 h-16 rounded-lg object-cover" alt="Selfie" loading="lazy" decoding="async" />
-                          <div><p className="font-bold text-amber-400 text-sm">Фото загружено</p><p className="text-xs text-white/40">Нажмите, чтобы изменить</p></div>
+                          <div><p className="font-medium text-white text-sm">Фото загружено</p><p className="text-xs text-white/40">Нажмите, чтобы изменить</p></div>
                         </div>
                       ) : (
                         <div className="text-center py-4"><p className="font-bold text-white text-sm">Загрузить селфи</p></div>
@@ -114,7 +114,7 @@ export const ReferenceStyleDialog: React.FC<ReferenceStyleDialogProps> = ({ isOp
                       {referencePreview ? (
                         <div className="flex items-center gap-4">
                           <img src={referencePreview} className="w-16 h-16 rounded-lg object-cover" alt="Ref" loading="lazy" decoding="async" />
-                          <div><p className="font-bold text-amber-400 text-sm">Референс загружен</p><p className="text-xs text-white/40">Нажмите, чтобы изменить</p></div>
+                          <div><p className="font-medium text-white text-sm">Референс загружен</p><p className="text-xs text-white/40">Нажмите, чтобы изменить</p></div>
                         </div>
                       ) : (
                         <div className="text-center py-4"><p className="font-bold text-white text-sm">Загрузить пример стрижки</p></div>
@@ -125,27 +125,24 @@ export const ReferenceStyleDialog: React.FC<ReferenceStyleDialogProps> = ({ isOp
                   {/* Description */}
                   <div>
                     <label className="text-xs font-bold text-white/80 uppercase tracking-wider mb-2 block">3. Уточнения (опционально)</label>
-                    <textarea
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Например: длину как на фото, но с более плавным переходом..."
-                      className="w-full h-20 px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:border-amber-500 focus:outline-none resize-none transition-all"
-                    />
+                    <div className="w-full h-20 px-4 py-3 rounded-[18px] bg-white/10 backdrop-blur-[24px] text-white/50 font-normal tracking-[-0.01em] leading-[1.45] shadow-[inset_0_1px_1px_rgba(255,255,255,0.25),_0_12px_30px_rgba(0,0,0,0.35)] select-none">
+                      Например: длину как на фото, но с более плавным переходом...
+                    </div>
                   </div>
                 </div>
 
                 <div className="flex gap-3">
-                  <ShinyButton onClick={handleClose} variant="secondary" className="flex-1">
+                  <PremiumButton onClick={handleClose} variant="secondary" className="flex-1">
                     Отмена
-                  </ShinyButton>
-                  <ShinyButton 
+                  </PremiumButton>
+                  <PremiumButton 
                     onClick={handleSubmit} 
                     disabled={!selfie || !reference} 
                     className="flex-1"
                     variant="primary"
                   >
                     Примерить
-                  </ShinyButton>
+                  </PremiumButton>
                 </div>
               </div>
             </motion.div>

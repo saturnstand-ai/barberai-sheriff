@@ -29,6 +29,7 @@ class GeminiTextService:
     def __init__(self) -> None:
         self._api_key = config.GOOGLE_API_KEY
         self._model = "gemini-2.0-flash-exp"
+        self._fallback_model = "gemini-2.0-flash"
 
         if not self._api_key:
             logger.warning(
@@ -85,16 +86,31 @@ class GeminiTextService:
                 f"GeminiTextService: отправка запроса (модель: {self._model})"
             )
 
-            # Вызываем Gemini API синхронно в executor
-            loop = asyncio.get_running_loop()
-            response = await loop.run_in_executor(
-                None,
-                lambda: self._client.models.generate_content(
-                    model=self._model,
+            def _call_model(model_name: str):
+                return self._client.models.generate_content(
+                    model=model_name,
                     contents=full_prompt,
                     config=generation_config,
                 )
-            )
+
+            loop = asyncio.get_running_loop()
+            try:
+                response = await loop.run_in_executor(None, lambda: _call_model(self._model))
+            except Exception as e:
+                err_str = str(e).lower()
+                is_not_found = (
+                    "notfound" in err_str
+                    or "not found" in err_str
+                    or "404" in err_str
+                    or "model" in err_str and "not" in err_str and "found" in err_str
+                )
+                if self._fallback_model and self._fallback_model != self._model and is_not_found:
+                    logger.warning(
+                        "GeminiTextService: primary model unavailable, retrying with fallback model"
+                    )
+                    response = await loop.run_in_executor(None, lambda: _call_model(self._fallback_model))
+                else:
+                    raise
 
             if not response or not response.text:
                 raise GeminiTextError("Gemini вернул пустой ответ")

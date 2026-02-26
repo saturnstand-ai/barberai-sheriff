@@ -1,96 +1,135 @@
 /**
- * Утилиты для работы с Telegram Mini Apps
+ * Telegram Mini Apps Utilities
+ * Production-ready, SSR-safe, no crashes outside Telegram WebView
  */
-import type { TelegramWebAppData, TelegramUser } from '../types';
 
-// Расширяем window для TypeScript
+export interface TelegramUser {
+  id: number;
+  first_name: string;
+  last_name?: string;
+  username?: string;
+  language_code?: string;
+  is_premium?: boolean;
+}
+
+interface TelegramWebApp {
+  initData: string;
+  initDataUnsafe: {
+    user?: TelegramUser;
+    query_id?: string;
+    auth_date?: number;
+    hash?: string;
+  };
+  version: string;
+  platform: string;
+  colorScheme: 'light' | 'dark';
+  themeParams: Record<string, string>;
+  isExpanded: boolean;
+  viewportHeight: number;
+  viewportStableHeight: number;
+  headerColor: string;
+  backgroundColor: string;
+  isClosingConfirmationEnabled: boolean;
+  BackButton: {
+    isVisible: boolean;
+    onClick(callback: () => void): void;
+    offClick(callback: () => void): void;
+    show(): void;
+    hide(): void;
+  };
+  MainButton: {
+    text: string;
+    color: string;
+    textColor: string;
+    isVisible: boolean;
+    isActive: boolean;
+    isProgressVisible: boolean;
+    setText(text: string): void;
+    onClick(callback: () => void): void;
+    offClick(callback: () => void): void;
+    show(): void;
+    hide(): void;
+    enable(): void;
+    disable(): void;
+    showProgress(leaveActive?: boolean): void;
+    hideProgress(): void;
+    setParams(params: { text?: string; color?: string; text_color?: string; is_active?: boolean; is_visible?: boolean }): void;
+  };
+  HapticFeedback: {
+    impactOccurred(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
+    notificationOccurred(type: 'error' | 'success' | 'warning'): void;
+    selectionChanged(): void;
+  };
+  openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
+  openTelegramLink?: (url: string) => void;
+  ready(): void;
+  expand(): void;
+  close(): void;
+  sendData(data: string): void;
+}
+
 declare global {
   interface Window {
     Telegram?: {
-      WebApp: {
-        initData: string;
-        initDataUnsafe: TelegramWebAppData;
-        ready: () => void;
-        expand: () => void;
-        close: () => void;
-        openLink: (url: string, options?: { try_instant_view?: boolean }) => void;
-        MainButton: {
-          text: string;
-          color: string;
-          textColor: string;
-          isVisible: boolean;
-          isActive: boolean;
-          show: () => void;
-          hide: () => void;
-          enable: () => void;
-          disable: () => void;
-          onClick: (callback: () => void) => void;
-          offClick: (callback: () => void) => void;
-        };
-        BackButton: {
-          isVisible: boolean;
-          show: () => void;
-          hide: () => void;
-          onClick: (callback: () => void) => void;
-          offClick: (callback: () => void) => void;
-        };
-        HapticFeedback: {
-          impactOccurred: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
-          notificationOccurred: (type: 'error' | 'success' | 'warning') => void;
-          selectionChanged: () => void;
-        };
-        themeParams: {
-          bg_color?: string;
-          text_color?: string;
-          hint_color?: string;
-          link_color?: string;
-          button_color?: string;
-          button_text_color?: string;
-        };
-      };
+      WebApp: TelegramWebApp;
     };
   }
 }
 
-/**
- * Проверить, запущено ли приложение в Telegram
- */
+function getWebApp(): TelegramWebApp | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return window.Telegram?.WebApp;
+}
+
 export function isTelegramWebApp(): boolean {
-  return typeof window !== 'undefined' && !!window.Telegram?.WebApp;
+  return !!getWebApp();
 }
 
 /**
- * Получить данные пользователя из Telegram
+ * Enhanced Telegram detection with user context validation.
+ * Returns true only if running inside Telegram AND has valid user data.
  */
-export function getTelegramUser(): TelegramUser | null {
-  if (!isTelegramWebApp()) {
-    return null;
-  }
-
-  const user = window.Telegram?.WebApp.initDataUnsafe?.user;
-  return user || null;
+export function isValidTelegramContext(): boolean {
+  const webApp = getWebApp();
+  if (!webApp) return false;
+  
+  // Check if we have valid user data from initDataUnsafe
+  const user = webApp.initDataUnsafe?.user;
+  return !!(user && user.id);
 }
 
-/**
- * Инициализировать Telegram WebApp
- * КРИТИЧНО: вызывать ready() ДО любых других операций
- */
+let viewportVarsBound = false;
+
+function syncTelegramViewportVars(webApp: TelegramWebApp): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.style.setProperty('--tg-viewport-height', `${webApp.viewportHeight}px`);
+  root.style.setProperty('--tg-viewport-stable-height', `${webApp.viewportStableHeight}px`);
+}
+
 export function initTelegramWebApp(): void {
-  if (!isTelegramWebApp()) {
+  const webApp = getWebApp();
+  if (!webApp) {
     console.warn('[Telegram] Not running in Telegram WebApp - fallback mode');
     return;
   }
 
   try {
-    const webApp = window.Telegram!.WebApp;
-    
-    // КРИТИЧНО: ready() ПЕРВЫМ делом
     webApp.ready();
-    
-    // Только после ready() делаем expand
+
+    syncTelegramViewportVars(webApp);
+    if (!viewportVarsBound && typeof window !== 'undefined') {
+      viewportVarsBound = true;
+      window.addEventListener('resize', () => {
+        const wa = getWebApp();
+        if (wa) syncTelegramViewportVars(wa);
+      });
+    }
+
     setTimeout(() => {
       try {
         webApp.expand();
+        syncTelegramViewportVars(webApp);
         console.log('[Telegram] WebApp initialized and expanded');
       } catch (err) {
         console.warn('[Telegram] Expand failed:', err);
@@ -101,61 +140,122 @@ export function initTelegramWebApp(): void {
   }
 }
 
-/**
- * Показать Main Button
- */
-export function showMainButton(text: string, onClick: () => void): void {
-  if (!isTelegramWebApp()) return;
+export function getTelegramUser(): TelegramUser | null {
+  const webApp = getWebApp();
+  if (!webApp) return null;
+  return webApp.initDataUnsafe?.user ?? null;
+}
 
-  const mainButton = window.Telegram!.WebApp.MainButton;
+export function openExternal(url: string): void {
+  const webApp = getWebApp();
+  if (webApp) {
+    try {
+      if (webApp.openTelegramLink) {
+        webApp.openTelegramLink(url);
+      } else if (webApp.openLink) {
+        webApp.openLink(url);
+      } else {
+        window.open(url, '_blank');
+      }
+    } catch (err) {
+      console.warn('[Telegram] openExternal failed, fallback to window.open:', err);
+      window.open(url, '_blank');
+    }
+  } else {
+    window.open(url, '_blank');
+  }
+}
+
+/**
+ * Автоматически отправляет сгенерированное фото в чат с ботом через backend API.
+ * Убирает необходимость в Web Share API и download кнопках.
+ * 
+ * @param generatedImageId - ID сгенерированного изображения
+ * @returns Promise<'success' | 'error'>
+ */
+export async function sendPhotoToTelegramChat(generatedImageId: string): Promise<'success' | 'error' | 'forbidden' | 'no_auth'> {
+  try {
+    console.log('[SendToTelegram] Starting auto-send to bot chat, imageId:', generatedImageId);
+    
+    // Проверяем наличие Telegram initData
+    const { getTelegramAuthHeaders, hasTelegramAuth } = await import('./telegramAuth');
+    
+    if (!hasTelegramAuth()) {
+      console.error('[SendToTelegram] No Telegram initData available');
+      return 'no_auth';
+    }
+    
+    // Получаем заголовки авторизации
+    const authHeaders = getTelegramAuthHeaders();
+    
+    // Отправляем запрос на backend с обязательной авторизацией
+    const response = await fetch(`/api/generated/${generatedImageId}/send-to-telegram`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('[SendToTelegram] Backend error:', response.status, errorText);
+      
+      // Возвращаем специальный статус для 403 (нет подписки)
+      if (response.status === 403) {
+        return 'forbidden';
+      }
+      
+      return 'error';
+    }
+
+    const result = await response.json();
+    console.log('[SendToTelegram] Success:', result);
+    
+    // Показываем haptic feedback при успехе
+    if (isTelegramWebApp()) {
+      notificationFeedback('success');
+    }
+    
+    return 'success';
+  } catch (err) {
+    console.error('[SendToTelegram] Error:', err);
+    return 'error';
+  }
+}
+
+export function showMainButton(text: string, onClick: () => void): void {
+  const webApp = getWebApp();
+  if (!webApp) return;
+  const mainButton = webApp.MainButton;
   mainButton.text = text;
   mainButton.show();
   mainButton.enable();
   mainButton.onClick(onClick);
 }
 
-/**
- * Скрыть Main Button
- */
 export function hideMainButton(): void {
-  if (!isTelegramWebApp()) return;
-  window.Telegram!.WebApp.MainButton.hide();
+  const webApp = getWebApp();
+  if (!webApp) return;
+  webApp.MainButton.hide();
 }
 
-/**
- * Haptic feedback
- */
 export function hapticFeedback(type: 'light' | 'medium' | 'heavy' = 'medium'): void {
-  if (!isTelegramWebApp()) return;
-  window.Telegram!.WebApp.HapticFeedback.impactOccurred(type);
+  const webApp = getWebApp();
+  if (!webApp) return;
+  webApp.HapticFeedback.impactOccurred(type);
 }
 
-/**
- * Notification feedback
- */
 export function notificationFeedback(type: 'error' | 'success' | 'warning'): void {
-  if (!isTelegramWebApp()) return;
-  window.Telegram!.WebApp.HapticFeedback.notificationOccurred(type);
+  const webApp = getWebApp();
+  if (!webApp) return;
+  webApp.HapticFeedback.notificationOccurred(type);
 }
 
-/**
- * Закрыть Mini App
- */
 export function closeTelegramWebApp(): void {
-  if (!isTelegramWebApp()) return;
-  window.Telegram!.WebApp.close();
-}
-
-/**
- * Получить mock пользователя для разработки
- */
-export function getMockUser(): TelegramUser {
-  return {
-    id: 123456789,
-    first_name: 'Test',
-    last_name: 'User',
-    username: 'testuser',
-  };
+  const webApp = getWebApp();
+  if (!webApp) return;
+  webApp.close();
 }
 
 

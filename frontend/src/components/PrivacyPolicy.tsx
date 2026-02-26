@@ -3,7 +3,7 @@
  * Только для чтения, без кнопки "Принять"
  */
 
-import { ShinyButton } from './ui/shiny-button';
+import { PremiumButton } from './ui/PremiumButton';
 
 interface PrivacyPolicyProps {
   onClose: () => void;
@@ -127,13 +127,13 @@ export function PrivacyPolicy({ onClose }: PrivacyPolicyProps) {
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-sheriff-border">
-          <ShinyButton
+          <PremiumButton
             onClick={onClose}
             variant="primary"
             fullWidth
           >
             Закрыть
-          </ShinyButton>
+          </PremiumButton>
         </div>
       </div>
     </div>

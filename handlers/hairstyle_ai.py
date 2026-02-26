@@ -1,6 +1,7 @@
 """
 Обработчик примерки причёски через AI
 """
+import asyncio
 import logging
 import json
 from typing import List, Dict
@@ -28,6 +29,10 @@ router = Router(name="hairstyle_ai")
 
 # Rate limiter для AI запросов
 rate_limiter = RateLimiter(seconds=config.RATE_LIMIT_SECONDS)
+
+# Semaphore для ограничения параллельных генераций через бот (защита RAM/CPU)
+# Отдельный лимит от веб-приложения (но ресурсы общие)
+BOT_GENERATION_SEMAPHORE = asyncio.Semaphore(3)
 
 
 class HairstyleStates(StatesGroup):
@@ -260,12 +265,13 @@ async def process_photo(message: Message, state: FSMContext):
         # Обновляем rate limiter
         rate_limiter.update(user_id)
 
-        # Вызываем AI сервис
-        result_bytes = await ai_images_service.edit_hair_style(
-            image_bytes=image_bytes,
-            style_prompt=selected_style["prompt_hint"],
-            style_title=selected_style["title"],
-        )
+        # Вызываем AI сервис с ограничением конкурентности
+        async with BOT_GENERATION_SEMAPHORE:
+            result_bytes = await ai_images_service.edit_hair_style(
+                image_bytes=image_bytes,
+                style_prompt=selected_style["prompt_hint"],
+                style_title=selected_style["title"],
+            )
 
         # Удаляем сообщение о прогрессе
         try:

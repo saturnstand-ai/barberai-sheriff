@@ -76,11 +76,11 @@ export function useLiteMode(): LiteModeState {
 
   // Lite mode активен если:
   // 1. Пользователь предпочитает reduced motion
-  // 2. Telegram WebView на мобильном устройстве
+  // 2. Telegram WebView (всегда, не только на мобильных - WebView имеет проблемы с backdrop-filter)
   // 3. Low-end устройство
   const isLiteMode = useMemo(() => {
     return prefersReducedMotion || 
-           (staticValues.isTelegramWebView && staticValues.isMobile) ||
+           staticValues.isTelegramWebView ||
            (staticValues.isLowEnd && staticValues.isMobile);
   }, [prefersReducedMotion, staticValues]);
 

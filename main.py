@@ -74,8 +74,12 @@ class LoggingMiddleware:
         return await handler(event, data)
 
 
-async def on_startup():
+async def on_startup(bot: Bot):
     """Действия при запуске бота"""
+    logging.info("Удаление webhook (если активен)...")
+    await bot.delete_webhook(drop_pending_updates=True)
+    logging.info("Webhook удалён, используется polling")
+    
     logging.info("Инициализация базы данных...")
     
     # Создаём директорию для БД если её нет
@@ -143,7 +147,7 @@ async def main():
     
     # Запуск бота
     try:
-        await on_startup()
+        await on_startup(bot)
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     except KeyboardInterrupt:
         logging.info("Получен сигнал остановки (Ctrl+C)")

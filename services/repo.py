@@ -21,6 +21,10 @@ class Database:
     async def init_db(self) -> None:
         """Инициализация базы данных и создание таблиц"""
         async with aiosqlite.connect(self.db_path) as db:
+            # Enable WAL mode for better concurrency
+            await db.execute("PRAGMA journal_mode=WAL;")
+            await db.execute("PRAGMA busy_timeout=5000;")
+            
             # Таблица пользователей
             await db.execute("""
                 CREATE TABLE IF NOT EXISTS users (

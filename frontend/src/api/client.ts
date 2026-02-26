@@ -363,31 +363,12 @@ class ApiClient {
 
     if (error.response?.status === 401) {
       const authError: ApiError = new Error(
-        'Откройте приложение из Telegram Mini App'
+        'Требуется авторизация через Telegram'
       );
       authError.status = 401;
       authError.detail = authError.message;
       authError.code = 'unauthorized';
       throw authError;
-    }
-
-    if (error.response) {
-      const data: any = error.response.data;
-      const detailObj = typeof data?.detail === 'object' ? data.detail : null;
-      
-      let msg =
-        (detailObj?.message as string) ||
-        (typeof data?.detail === 'string' && data.detail) ||
-        (typeof data?.message === 'string' && data.message) ||
-        (typeof data === 'string' && data) ||
-        error.message ||
-        'Произошла ошибка при генерации причёски. Попробуйте ещё раз.';
-
-      const apiError: ApiError = new Error(msg);
-      apiError.status = error.response.status;
-      apiError.detail = msg;
-      apiError.code = (detailObj?.error_code as string) || (data?.error_code as string) || undefined;
-      throw apiError;
     }
 
     const genericError: ApiError = new Error(

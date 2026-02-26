@@ -248,8 +248,8 @@ IMPORTANT RULES:
         
         # Добавляем историю диалога если есть
         history_context = ""
-        if user_id:
-            history = conversation_memory.get_history(user_id)
+        if memory_key:
+            history = conversation_memory.get_history(memory_key)
             if history:
                 history_lines = []
                 for msg in history[-6:]:  # Последние 6 сообщений для контекста

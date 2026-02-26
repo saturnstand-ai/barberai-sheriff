@@ -77,8 +77,12 @@ class LoggingMiddleware:
         return await handler(event, data)
 
 
-async def on_startup():
+async def on_startup(bot):
     """Действия при запуске"""
+    logging.info("Удаление webhook (если активен)...")
+    await bot.delete_webhook(drop_pending_updates=True)
+    logging.info("Webhook удалён, используется polling")
+    
     logging.info("Инициализация базы данных...")
     os.makedirs(os.path.dirname(config.DB_PATH), exist_ok=True)
     await db.init_db()
@@ -132,7 +136,7 @@ async def start_bot():
     dp.include_router(shop.router)
     
     try:
-        await on_startup()
+        await on_startup(bot)
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     except Exception as e:
         logging.error(f"Ошибка бота: {e}", exc_info=True)

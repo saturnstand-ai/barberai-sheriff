@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { apiClient } from '../api/client';
 import { getTelegramUser, hapticFeedback, notificationFeedback } from '../utils/telegram';
-import { ShinyButton } from './ui/shiny-button';
+import { PremiumButton } from './ui/PremiumButton';
 import { Wand2, RefreshCw } from 'lucide-react';
 
 interface BookingPreviewProps {
@@ -122,7 +122,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
       {/* Header */}
       <div className="card bg-barber-accent/10 border border-barber-accent/30">
         <p className="text-sm text-barber-text">
-          <strong className="text-barber-accent">✨ AI-предпросмотр:</strong>
+          <strong className="text-barber-accent">AI-предпросмотр:</strong>
           {' '}Прикрепите своё селфи и фото желаемой причёски, 
           чтобы увидеть как она будет на вас выглядеть
         </p>
@@ -174,7 +174,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
             ) : (
               <div className="text-center py-4">
                 <p className="text-barber-text font-semibold mb-1">
-                  📸 Загрузить селфи
+                  Загрузить селфи
                 </p>
                 <p className="text-xs text-barber-muted">
                   JPG или PNG, до 10 МБ
@@ -248,10 +248,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
           value={customDescription}
           onChange={(e) => setCustomDescription(e.target.value)}
           placeholder="Например: сбоку 3 мм, сверху 5 см, лёгкий fade..."
-          className="w-full h-24 px-4 py-3 bg-barber-card border border-barber-accent/30 
-                   rounded-xl text-barber-text placeholder-barber-muted
-                   focus:outline-none focus:ring-2 focus:ring-barber-accent/50
-                   resize-none transition-all"
+          className="w-full h-24 px-4 py-3 rounded-[18px] bg-white/10 backdrop-blur-[24px] text-white/90 placeholder-white/40 font-normal tracking-[-0.01em] leading-[1.45] shadow-[inset_0_1px_1px_rgba(255,255,255,0.25),_0_12px_30px_rgba(0,0,0,0.35)] outline-none transition-all duration-200 ease-out focus:bg-white/14 resize-none"
         />
       </div>
 
@@ -261,7 +258,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
         >
-          <ShinyButton
+          <PremiumButton
             fullWidth
             onClick={handleGeneratePreview}
             disabled={loading}
@@ -278,7 +275,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
                 Сгенерировать AI-предпросмотр
               </>
             )}
-          </ShinyButton>
+          </PremiumButton>
         </motion.div>
       )}
 
@@ -317,7 +314,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
               </div>
             </div>
 
-            <ShinyButton
+            <PremiumButton
               fullWidth
               variant="secondary"
               onClick={() => {
@@ -331,7 +328,7 @@ export const BookingPreview: React.FC<BookingPreviewProps> = ({
             >
               <RefreshCw className="w-4 h-4" />
               Попробовать ещё раз
-            </ShinyButton>
+            </PremiumButton>
           </motion.div>
         )}
       </AnimatePresence>

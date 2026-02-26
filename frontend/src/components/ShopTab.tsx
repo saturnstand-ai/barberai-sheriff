@@ -5,7 +5,7 @@ import { GlowCard } from './ui/glow-card';
 import { shopProducts, type ShopProduct, type ShopCategory } from '../data/shopProducts';
 import { useShouldAnimate, useLiteModeContext } from '../hooks/useLiteMode';
 import { measureTTI, warnLargeBatch, checkImageOptimization } from '../utils/perfDebug';
-import { ShinyButton } from './ui/shiny-button';
+import { PremiumButton } from './ui/PremiumButton';
 
 // Batch size for progressive rendering
 const INITIAL_BATCH_SIZE = 6;
@@ -37,7 +37,8 @@ const ProductCard = memo(({
     <motion.div
       initial={shouldAnimate ? { opacity: 0, y: 20 } : { opacity: 1 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={shouldAnimate ? { delay: Math.min(index * 0.03, 0.2) } : { duration: 0.1 }}
+      whileHover={{ y: -2 }}
+      transition={shouldAnimate ? { delay: Math.min(index * 0.03, 0.2), duration: 0.2 } : { duration: 0.1 }}
       className="allow-pan-y"
     >
       <GlowCard 
@@ -45,11 +46,16 @@ const ProductCard = memo(({
         customSize 
         className="h-full flex flex-col allow-pan-y"
       >
-        <div className="flex flex-col h-full">
+        <div className="flex flex-col h-full" style={{ minHeight: '420px' }}>
           {/* Product Image - optimized with fixed dimensions */}
           <div 
-            className="relative w-full mb-4 rounded-xl overflow-hidden bg-sheriff-bg border border-sheriff-border/30"
-            style={{ aspectRatio: '4/3' }}
+            className="relative w-full mb-3 rounded-xl overflow-hidden"
+            style={{ 
+              aspectRatio: '1/1',
+              background: 'linear-gradient(145deg, rgba(14,14,14,0.98) 0%, rgba(20,20,20,0.95) 100%)',
+              border: '1px solid rgba(255, 255, 255, 0.06)',
+              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.04), 0 2px 8px rgba(0,0,0,0.35)'
+            }}
           >
             <img
               src={product.image}
@@ -65,7 +71,13 @@ const ProductCard = memo(({
               }}
             />
             {product.isNew && (
-              <div className="absolute top-3 right-3 px-2 py-1 bg-sheriff-accent text-black text-xs font-bold rounded-full">
+              <div 
+                className="absolute top-2 right-2 px-2 py-0.5 text-black text-[10px] font-bold rounded-full"
+                style={{
+                  background: 'linear-gradient(145deg, #D4AF37 0%, #B8962F 100%)',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.35)'
+                }}
+              >
                 NEW
               </div>
             )}
@@ -73,32 +85,37 @@ const ProductCard = memo(({
 
           {/* Product Info */}
           <div className="flex-1 flex flex-col">
-            <div className="mb-3">
-              <h3 className="font-bold text-white text-lg mb-1">{product.name}</h3>
-              <p className="text-sheriff-accent text-sm mb-2">{product.subtitle}</p>
-              <p className="text-sheriff-text-secondary text-xs leading-relaxed mb-3 line-clamp-2">
+            <div className="mb-2">
+              <h3 className="font-medium text-white text-base mb-1 tracking-tight leading-snug">{product.name}</h3>
+              <p className="text-white/60 text-xs mb-1.5 leading-relaxed">{product.subtitle}</p>
+              <p className="text-white/45 text-[11px] leading-relaxed line-clamp-2">
                 {product.description}
               </p>
             </div>
 
             {/* Price */}
             <div className="mb-2">
-              <span className="text-sheriff-accent font-bold text-lg">
+              <span className="text-white font-semibold text-base">
                 от {product.priceFrom} ₽
               </span>
               {getVolumesText(product) && (
-                <p className="text-sheriff-text-secondary text-xs mt-1">
+                <p className="text-white/50 text-[10px] mt-0.5">
                   {getVolumesText(product)}
                 </p>
               )}
             </div>
 
             {/* Tags */}
-            <div className="flex flex-wrap gap-2 mb-4">
-              {product.tags.map((tag) => (
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {product.tags.slice(0, 2).map((tag) => (
                 <span
                   key={tag}
-                  className="px-2 py-1 text-xs bg-sheriff-bg-elevated text-sheriff-text-secondary rounded-full border border-sheriff-border/30"
+                  className="px-2 py-0.5 text-[10px] rounded-full"
+                  style={{
+                    background: 'rgba(255,255,255,0.04)',
+                    color: 'rgba(255,255,255,0.5)',
+                    border: '1px solid rgba(255,255,255,0.06)'
+                  }}
                 >
                   {tag}
                 </span>
@@ -106,14 +123,14 @@ const ProductCard = memo(({
             </div>
 
             {/* Action Button */}
-            <ShinyButton
+            <PremiumButton
               onClick={() => onInfo(product)}
               variant="secondary"
-              className="w-full text-sm py-2.5 h-auto rounded-xl"
+              className="w-full text-xs py-2 h-auto rounded-xl"
             >
-              <Info size={16} />
-              В наличии в барбершопе
-            </ShinyButton>
+              <Info size={14} />
+              Подробнее
+            </PremiumButton>
           </div>
         </div>
       </GlowCard>
@@ -208,33 +225,57 @@ export const ShopTab: React.FC = () => {
     >
       {/* Header */}
       <div>
-        <h2 className="text-2xl font-bold text-white">🛍️ Каталог WHITE</h2>
+        <h2 className="text-2xl font-medium text-white tracking-tight">Каталог WHITE</h2>
         <p className="text-sheriff-text-secondary text-sm">Премиальная косметика для барберов</p>
       </div>
 
-      {/* Category Filter */}
-      <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
-        {categories.map((cat) => (
-          <motion.button
-            key={cat.value}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setSelectedCategory(cat.value)}
-            className={`
-              px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-all duration-200
-              ${selectedCategory === cat.value
-                ? 'bg-sheriff-accent text-black shadow-lg shadow-sheriff-accent/30'
-                : 'bg-sheriff-bg-elevated text-sheriff-text-secondary border border-sheriff-border hover:bg-white/5'
-              }
-            `}
-          >
-            {cat.label}
-          </motion.button>
-        ))}
+      {/* Category Filter - Apple Segmented Control (White/Gray) */}
+      <div 
+        className="relative p-1 rounded-2xl overflow-x-auto scrollbar-hide"
+        style={{
+          background: 'rgba(255,255,255,0.06)',
+          border: '1px solid rgba(255,255,255,0.08)',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.03), 0 2px 6px rgba(0,0,0,0.25)'
+        }}
+      >
+        <div className="flex gap-1 relative">
+          {categories.map((cat) => {
+            const isActive = selectedCategory === cat.value;
+            return (
+              <motion.button
+                key={cat.value}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => setSelectedCategory(cat.value)}
+                className="relative px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap z-10"
+                style={{
+                  color: isActive ? 'rgba(0,0,0,0.95)' : 'rgba(255,255,255,0.6)',
+                  transition: 'color 200ms cubic-bezier(0.25, 0.1, 0.25, 1)'
+                }}
+              >
+                {isActive && (
+                  <motion.div
+                    layoutId="activeCategory"
+                    className="absolute inset-0 rounded-xl"
+                    style={{
+                      background: 'linear-gradient(145deg, rgba(255,255,255,0.95) 0%, rgba(240,240,242,0.92) 100%)',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.2), 0 0.5px 1px rgba(0,0,0,0.15), inset 0 0.5px 0 rgba(255,255,255,0.8)'
+                    }}
+                    transition={{
+                      type: "spring",
+                      stiffness: 380,
+                      damping: 28
+                    }}
+                  />
+                )}
+                <span className="relative z-10">{cat.label}</span>
+              </motion.button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Products Grid */}
-      <div className="shop-products-grid grid grid-cols-1 md:grid-cols-2 gap-6">
+      {/* Products Grid - 2 columns on all screens */}
+      <div className="shop-products-grid grid grid-cols-2 gap-3 sm:gap-4">
         {visibleProducts.map((product, index) => (
           <ProductCard
             key={product.id}
@@ -288,17 +329,30 @@ export const ShopTab: React.FC = () => {
                   <div className="flex items-center justify-between mb-6">
                     <h3 className="text-xl font-bold text-white">Детали продукта</h3>
                     <motion.button 
-                      whileHover={{ scale: 1.1, rotate: 90 }}
-                      whileTap={{ scale: 0.9 }}
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.96, rotate: 90 }}
+                      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                       onClick={closeProductModal} 
-                      className="p-2 hover:bg-white/10 rounded-full transition-colors text-sheriff-muted hover:text-white"
+                      className="p-2 rounded-full text-sheriff-muted hover:text-white"
+                      style={{
+                        background: 'linear-gradient(145deg, #0b0b0d 0%, #070708 100%)',
+                        border: '1px solid rgba(255,255,255,0.06)',
+                        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.04), 0 2px 8px rgba(0,0,0,0.35)'
+                      }}
                     >
                       <X size={20} />
                     </motion.button>
                   </div>
 
                   {/* Product Image */}
-                  <div className="relative w-full h-64 mb-6 rounded-xl overflow-hidden bg-sheriff-bg border border-sheriff-border/30">
+                  <div 
+                    className="relative w-full h-64 mb-6 rounded-xl overflow-hidden"
+                    style={{
+                      background: 'linear-gradient(145deg, #0a0a0c 0%, #060607 100%)',
+                      border: '1px solid rgba(255, 255, 255, 0.06)',
+                      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.04), 0 3px 10px rgba(0,0,0,0.35)'
+                    }}
+                  >
                     <img
                       src={selectedProduct.image}
                       alt={selectedProduct.name}
@@ -312,9 +366,9 @@ export const ShopTab: React.FC = () => {
 
                   {/* Product Name & Subtitle */}
                   <div className="mb-4">
-                    <h2 className="text-2xl font-bold text-white mb-2">{selectedProduct.name}</h2>
+                    <h2 className="text-2xl font-medium text-white mb-2 tracking-tight">{selectedProduct.name}</h2>
                     {selectedProduct.subtitle && (
-                      <p className="text-sheriff-accent text-sm">{selectedProduct.subtitle}</p>
+                      <p className="text-white/65 text-sm">{selectedProduct.subtitle}</p>
                     )}
                   </div>
 
@@ -332,19 +386,24 @@ export const ShopTab: React.FC = () => {
                       {selectedProduct.variants.map((variant, idx) => (
                         <div
                           key={idx}
-                          className="flex items-center justify-between p-3 bg-sheriff-bg rounded-xl border border-sheriff-border"
+                          className="flex items-center justify-between p-3 rounded-xl"
+                          style={{
+                            background: 'linear-gradient(145deg, #0a0a0c 0%, #070708 100%)',
+                            border: '1px solid rgba(255,255,255,0.06)',
+                            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.04), 0 2px 6px rgba(0,0,0,0.35)'
+                          }}
                         >
                           {variant.volume ? (
                             <>
-                              <span className="text-sheriff-text-secondary text-sm">
+                              <span className="text-white/50 text-sm">
                                 {variant.volume}
                               </span>
-                              <span className="text-sheriff-accent font-bold">
+                              <span className="text-white font-semibold">
                                 {variant.price} ₽
                               </span>
                             </>
                           ) : (
-                            <span className="text-sheriff-accent font-bold ml-auto">
+                            <span className="text-white font-semibold ml-auto">
                               {variant.price} ₽
                             </span>
                           )}
@@ -360,7 +419,13 @@ export const ShopTab: React.FC = () => {
                         {selectedProduct.tags.map((tag) => (
                           <span
                             key={tag}
-                            className="px-3 py-1 text-xs bg-sheriff-bg-elevated text-sheriff-text-secondary rounded-full border border-sheriff-border/30"
+                            className="px-3 py-1 text-xs rounded-full"
+                            style={{
+                              background: 'linear-gradient(145deg, #0a0a0c 0%, #070708 100%)',
+                              color: 'rgba(255,255,255,0.55)',
+                              border: '1px solid rgba(255,255,255,0.05)',
+                              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.03), 0 1px 3px rgba(0,0,0,0.3)'
+                            }}
                           >
                             {tag}
                           </span>
@@ -370,14 +435,14 @@ export const ShopTab: React.FC = () => {
                   )}
 
                   {/* CTA Button */}
-                  <ShinyButton
+                  <PremiumButton
                     onClick={closeProductModal}
                     variant="primary"
                     fullWidth
                     className="rounded-xl h-12 text-sm"
                   >
                     В наличии в барбершопе
-                  </ShinyButton>
+                  </PremiumButton>
                 </div>
               </motion.div>
             </div>

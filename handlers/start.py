@@ -47,40 +47,48 @@ def get_main_menu_keyboard() -> ReplyKeyboardMarkup:
 
 
 def get_welcome_inline_keyboard() -> InlineKeyboardMarkup:
-    """Inline-кнопки для приветственного сообщения с Mini App — компактный вариант"""
+    """Inline-кнопка для открытия Mini App"""
     buttons = [
-        # Главная кнопка — примерка
         [InlineKeyboardButton(
-            text="✨ Примерить причёску",
-            web_app=WebAppInfo(url=f"{MINIAPP_URL_WITH_VERSION}&tab=studio")
+            text="✨ Открыть приложение",
+            web_app=WebAppInfo(url=MINIAPP_URL_WITH_VERSION)
         )],
-        # Вторая строка — квиз и магазин
-        [
-            InlineKeyboardButton(
-                text="🎯 Квиз",
-                web_app=WebAppInfo(url=f"{MINIAPP_URL_WITH_VERSION}&tab=quiz")
-            ),
-            InlineKeyboardButton(
-                text="🛒 Магазин",
-                web_app=WebAppInfo(url=f"{MINIAPP_URL_WITH_VERSION}&tab=shop")
-            ),
-        ],
-        # Третья строка — поддержка
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+async def check_subscription(user_id: int, bot) -> bool:
+    """Проверка подписки на канал @sheriffbarber"""
+    CHANNEL_USERNAME = "@sheriffbarber"
+    try:
+        member = await bot.get_chat_member(chat_id=CHANNEL_USERNAME, user_id=user_id)
+        return member.status in ["member", "administrator", "creator"]
+    except Exception as e:
+        logger.error(f"Ошибка проверки подписки для {user_id}: {e}")
+        return False
+
+
+def get_subscription_keyboard() -> InlineKeyboardMarkup:
+    """Клавиатура для неподписанных пользователей"""
+    buttons = [
         [InlineKeyboardButton(
-            text="💬 Поддержка",
-            callback_data="menu:support"
+            text="📢 Подписаться на канал",
+            url="https://t.me/sheriffbarber"
         )],
+        [InlineKeyboardButton(
+            text="✅ Проверить подписку",
+            callback_data="check_subscription"
+        )]
     ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
-    """Обработчик команды /start — компактное приветствие"""
-    # Сбрасываем состояние
+    """Обработчик команды /start с проверкой подписки"""
+    print("🔥🔥🔥 REAL START HANDLER ACTIVE 🔥🔥🔥")
     await state.clear()
     
-    # Регистрируем/обновляем пользователя
     user = message.from_user
     await db.get_or_create_user(
         tg_id=user.id,
@@ -88,22 +96,74 @@ async def cmd_start(message: Message, state: FSMContext):
         username=user.username
     )
     
-    # Компактное приветствие (4-6 строк)
-    welcome_text = (
-        f"👋 Привет, {user.first_name or 'друг'}!\n\n"
-        f"Я — <b>Sheriff AI</b>. Помогу подобрать стрижку:\n"
-        f"1️⃣ Загрузи фото → 2️⃣ Выбери стиль → 3️⃣ Смотри результат\n\n"
-        f"Жми кнопку ниже 👇"
-    )
+    # Проверяем подписку
+    is_subscribed = await check_subscription(user.id, message.bot)
     
-    # Отправляем inline-кнопки (без второго сообщения)
-    await message.answer(
-        welcome_text,
-        reply_markup=get_welcome_inline_keyboard(),
-        parse_mode="HTML"
-    )
+    if not is_subscribed:
+        # Пользователь НЕ подписан
+        text = (
+            f"👋 Добро пожаловать в Sheriff AI\n\n"
+            f"❗ Чтобы пользоваться Sheriff AI, подпишитесь на наш канал:\n"
+            f"@sheriffbarber\n\n"
+            f"После подписки нажмите «Проверить подписку» 👇"
+        )
+        await message.answer(
+            text,
+            reply_markup=get_subscription_keyboard(),
+            parse_mode="HTML"
+        )
+        logger.info(f"Пользователь {user.id} не подписан на канал")
+    else:
+        # Пользователь подписан — показываем Mini App
+        welcome_text = (
+            f"👋 Добро пожаловать в Sheriff AI\n\n"
+            f"Не угадывай со стрижкой.\n"
+            f"Здесь ты можешь увидеть результат заранее, подобрать стиль под форму лица\n"
+            f"и записаться к проверенному мастеру Sheriff Barbershop.\n\n"
+            f"Нажми кнопку ниже и попробуй 👇"
+        )
+        await message.answer(
+            welcome_text,
+            reply_markup=get_welcome_inline_keyboard(),
+            parse_mode="HTML"
+        )
+        logger.info(f"Пользователь {user.id} ({user.username}) запустил бота")
+
+
+@router.callback_query(F.data == "check_subscription")
+async def callback_check_subscription(callback: CallbackQuery):
+    """Обработчик кнопки 'Проверить подписку'"""
+    await callback.answer()
     
-    logger.info(f"Пользователь {user.id} ({user.username}) запустил бота")
+    user_id = callback.from_user.id
+    is_subscribed = await check_subscription(user_id, callback.bot)
+    
+    if is_subscribed:
+        # Подписка подтверждена — показываем Mini App
+        text = (
+            f"👋 Добро пожаловать в Sheriff AI\n\n"
+            f"Не угадывай со стрижкой.\n"
+            f"Здесь ты можешь увидеть результат заранее, подобрать стиль под форму лица\n"
+            f"и записаться к проверенному мастеру Sheriff Barbershop.\n\n"
+            f"Нажми кнопку ниже и попробуй 👇"
+        )
+        await callback.message.edit_text(
+            text,
+            reply_markup=get_welcome_inline_keyboard(),
+            parse_mode="HTML"
+        )
+        logger.info(f"Пользователь {user_id} подтвердил подписку")
+    else:
+        # Всё ещё не подписан
+        text = (
+            f"❌ Вы ещё не подписались на канал.\n\n"
+            f"Подпишитесь на @sheriffbarber и нажмите «Проверить подписку» снова 👇"
+        )
+        await callback.message.edit_text(
+            text,
+            reply_markup=get_subscription_keyboard(),
+            parse_mode="HTML"
+        )
 
 
 @router.message(Command("balance"))
@@ -136,6 +196,17 @@ async def cmd_menu(message: Message, state: FSMContext):
 @router.message(F.text == "🎯 Подбор стиля")
 async def cmd_quiz_style(message: Message):
     """Подбор стиля — открывает Mini App на вкладке квиза"""
+    # Проверяем подписку
+    is_subscribed = await check_subscription(message.from_user.id, message.bot)
+    if not is_subscribed:
+        await message.answer(
+            "❗ Для доступа к этой функции подпишитесь на канал @sheriffbarber",
+            reply_markup=get_subscription_keyboard(),
+            parse_mode="HTML"
+        )
+        logger.info(f"Пользователь {message.from_user.id} попытался открыть квиз без подписки")
+        return
+    
     text = (
         "🎯 <b>Подбор стиля</b>\n\n"
         "Ответь на несколько вопросов, и AI подберёт идеальную стрижку под твои особенности.\n\n"
@@ -156,6 +227,17 @@ async def cmd_quiz_style(message: Message):
 async def callback_assistant(callback: CallbackQuery):
     """Обработчик кнопки Ассистент"""
     await callback.answer()
+    
+    # Проверяем подписку
+    is_subscribed = await check_subscription(callback.from_user.id, callback.bot)
+    if not is_subscribed:
+        await callback.message.answer(
+            "❗ Для доступа к этой функции подпишитесь на канал @sheriffbarber",
+            reply_markup=get_subscription_keyboard(),
+            parse_mode="HTML"
+        )
+        logger.info(f"Пользователь {callback.from_user.id} попытался открыть ассистента без подписки")
+        return
     
     text = (
         "💬 <b>AI-Ассистент</b>\n\n"
@@ -181,10 +263,11 @@ async def callback_main_menu(callback: CallbackQuery):
     
     user = callback.from_user
     welcome_text = (
-        f"👋 Привет, {user.first_name or 'друг'}!\n\n"
-        f"Я — <b>Sheriff AI</b>. Помогу подобрать стрижку:\n"
-        f"1️⃣ Загрузи фото → 2️⃣ Выбери стиль → 3️⃣ Смотри результат\n\n"
-        f"Жми кнопку ниже 👇"
+        f"👋 Добро пожаловать в Sheriff AI\n\n"
+        f"Не угадывай со стрижкой.\n"
+        f"Здесь ты можешь увидеть результат заранее, подобрать стиль под форму лица\n"
+        f"и записаться к проверенному мастеру Sheriff Barbershop.\n\n"
+        f"Нажми кнопку ниже и попробуй 👇"
     )
     
     await callback.message.edit_text(

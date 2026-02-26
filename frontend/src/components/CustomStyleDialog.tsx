@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShinyButton } from './ui/shiny-button';
+import { PremiumButton } from './ui/PremiumButton';
 
 interface CustomStyleDialogProps {
   isOpen: boolean;
@@ -56,9 +56,9 @@ export const CustomStyleDialog: React.FC<CustomStyleDialogProps> = ({ isOpen, on
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder={`Пример:\nСбоку фейд с переходом с 0 мм, сверху оставить 5 см, текстурная укладка вперёд.`}
-                  className="w-full h-40 px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:border-amber-500 focus:outline-none resize-none transition-all mb-4"
-                  autoFocus
+                  placeholder="Например: сбоку 3 мм, сверху 5 см, лёгкий fade..."
+                  className="w-full h-32 px-4 py-3 rounded-[18px] bg-white/10 backdrop-blur-[24px] text-white/90 placeholder-white/40 font-normal tracking-[-0.01em] leading-[1.45] shadow-[inset_0_1px_1px_rgba(255,255,255,0.25),_0_12px_30px_rgba(0,0,0,0.35)] outline-none transition-all duration-200 ease-out focus:bg-white/14 resize-none"
+                  maxLength={500}
                 />
 
                 <div className="p-4 rounded-xl bg-amber-500/5 border border-amber-500/20 mb-6">
@@ -71,8 +71,8 @@ export const CustomStyleDialog: React.FC<CustomStyleDialogProps> = ({ isOpen, on
                 </div>
 
                 <div className="flex gap-3">
-                  <ShinyButton onClick={handleClose} variant="secondary" className="flex-1">Отмена</ShinyButton>
-                  <ShinyButton onClick={handleSubmit} disabled={!description.trim()} variant="primary" className="flex-1">Продолжить</ShinyButton>
+                  <PremiumButton onClick={handleClose} variant="secondary" className="flex-1">Отмена</PremiumButton>
+                  <PremiumButton onClick={handleSubmit} disabled={!description.trim()} variant="primary" className="flex-1">Продолжить</PremiumButton>
                 </div>
               </div>
             </motion.div>

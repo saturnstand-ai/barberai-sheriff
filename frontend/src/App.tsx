@@ -1,23 +1,62 @@
-import { useEffect, Suspense, lazy } from 'react';
+import { useEffect, useState, Suspense, lazy } from 'react';
 import { Toaster } from 'react-hot-toast';
 import { ErrorBoundary } from './components/ErrorBoundary';
-// Lazy load MainAppPage for better initial load
-const MainAppPage = lazy(() => import('./pages/MainAppPage').then(m => ({ default: m.MainAppPage })));
-import { BRAND } from './config/brand';
-import { AnimatedBackground } from './components/ui/animated-background';
 import { LiteModeProvider, useLiteMode } from './hooks/useLiteMode';
+import { OpenInTelegramScreen } from './components/OpenInTelegramScreen';
+import { SubscribeScreen } from './components/SubscribeScreen';
+import { AnimatedBackground } from './components/ui/animated-background';
 
-// Quick loading spinner component
+const MainAppPage = lazy(() => import('./pages/MainAppPage').then(m => ({ default: m.MainAppPage })));
+
 const QuickLoader = () => (
   <div className="loading-overlay">
     <div className="quick-spinner" />
   </div>
 );
 
+type AccessState = 'loading' | 'need_bot' | 'need_subscription' | 'allowed';
+
 function AppContent() {
   const { isLiteMode, isMobile } = useLiteMode();
+  const [accessState, setAccessState] = useState<AccessState>('loading');
 
-  // Добавляем/убираем класс lite-mode на body
+  useEffect(() => {
+    const checkAccess = async () => {
+      if (typeof window === 'undefined') {
+        setAccessState('loading');
+        return;
+      }
+
+      const initData = window.Telegram?.WebApp?.initData;
+      
+      if (!initData) {
+        setAccessState('need_bot');
+        return;
+      }
+
+      try {
+        const response = await fetch('/api/me', {
+          headers: {
+            'X-Telegram-InitData': initData,
+          },
+        });
+
+        if (response.ok) {
+          setAccessState('allowed');
+        } else if (response.status === 403) {
+          setAccessState('need_subscription');
+        } else {
+          setAccessState('need_bot');
+        }
+      } catch (error) {
+        console.error('Access check failed:', error);
+        setAccessState('need_bot');
+      }
+    };
+
+    checkAccess();
+  }, []);
+
   useEffect(() => {
     if (isLiteMode) {
       document.body.classList.add('lite-mode');
@@ -29,12 +68,22 @@ function AppContent() {
     };
   }, [isLiteMode]);
 
-  // В lite mode уменьшаем количество частиц или полностью отключаем фон
+  if (accessState === 'loading') {
+    return <QuickLoader />;
+  }
+
+  if (accessState === 'need_bot') {
+    return <OpenInTelegramScreen />;
+  }
+
+  if (accessState === 'need_subscription') {
+    return <SubscribeScreen />;
+  }
+
   const particleCount = isLiteMode ? 0 : (isMobile ? 12 : 30);
 
   return (
     <div className="relative min-h-dvh bg-sheriff-bg flex flex-col">
-      {/* Global Premium Animated Background - отключаем в lite mode */}
       {!isLiteMode && (
         <div className="fixed inset-0 z-0 pointer-events-none" style={{ touchAction: 'none' }}>
           <AnimatedBackground 
@@ -45,37 +94,45 @@ function AppContent() {
         </div>
       )}
 
-      {/* Main Content with Suspense for lazy loading */}
-      {/* min-h-0 критически важен для flex-детей чтобы скролл работал */}
       <div className="relative z-10 flex-1 flex flex-col min-h-0">
         <Suspense fallback={<QuickLoader />}>
           <MainAppPage />
         </Suspense>
       </div>
       
-      {/* Toast notifications - Sheriff Barbershop theme */}
       <Toaster
         position="top-center"
         toastOptions={{
           duration: 3000,
           style: {
-            background: BRAND.colors.bgElevated,
-            color: BRAND.colors.textPrimary,
-            border: `1px solid ${BRAND.colors.primary}`,
-            borderRadius: '0.75rem',
-            padding: '1rem',
-            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.5)',
+            background: 'rgba(20, 20, 22, 0.85)',
+            color: 'rgba(255, 255, 255, 0.95)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            borderRadius: '16px',
+            padding: '14px 18px',
+            fontSize: '15px',
+            fontWeight: '500',
+            backdropFilter: 'blur(20px) saturate(180%)',
+            WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.5)',
+            maxWidth: '90vw',
           },
           success: {
             iconTheme: {
-              primary: BRAND.colors.primary,
-              secondary: BRAND.colors.bgDark,
+              primary: '#D4AF37',
+              secondary: 'rgba(20, 20, 22, 0.95)',
+            },
+            style: {
+              border: '1px solid rgba(212, 175, 55, 0.15)',
             },
           },
           error: {
             iconTheme: {
-              primary: BRAND.colors.error,
-              secondary: BRAND.colors.bgDark,
+              primary: '#FF6B6B',
+              secondary: 'rgba(20, 20, 22, 0.95)',
+            },
+            style: {
+              border: '1px solid rgba(255, 107, 107, 0.15)',
             },
           },
         }}

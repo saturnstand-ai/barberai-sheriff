@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { apiClient } from '../api/client';
 import { hapticFeedback, isTelegramWebApp } from '../utils/telegram';
 import { GlowCard } from '../components/ui/glow-card';
-import { ShinyButton } from '../components/ui/shiny-button';
+import { PremiumButton } from '../components/ui/PremiumButton';
 
 interface TrainingPageProps {
   onBack?: () => void;
@@ -83,19 +83,40 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ onBack }) => {
 
   return (
     <div className="space-y-6 pb-8">
-      {/* Header */}
+      {/* Header - Apple Typography Only */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="text-center space-y-2"
+        className="text-center space-y-3 px-6"
       >
-        <h1 className="text-3xl font-bold text-white">
+        <h1 
+          className="text-[32px] leading-[1.1] mb-2"
+          style={{
+            fontWeight: 500,
+            letterSpacing: '-0.02em',
+            color: 'rgba(255, 255, 255, 0.95)'
+          }}
+        >
           Стань барбером в Sheriff
         </h1>
-        <h2 className="text-xl font-semibold text-sheriff-accent">
+        <h2 
+          className="text-[18px] leading-[1.35] max-w-[280px] mx-auto"
+          style={{
+            fontWeight: 400,
+            letterSpacing: '-0.01em',
+            color: 'rgba(255, 255, 255, 0.72)'
+          }}
+        >
           Обучение с нуля и повышение уровня
         </h2>
-        <p className="text-sm text-sheriff-text-secondary mt-4 max-w-sm mx-auto">
+        <p 
+          className="text-[15px] leading-[1.45] mt-5 max-w-[300px] mx-auto"
+          style={{
+            fontWeight: 400,
+            letterSpacing: '-0.005em',
+            color: 'rgba(255, 255, 255, 0.55)'
+          }}
+        >
           Старт за 30 000 ₽, помогаем выйти в профессию и зарабатывать в барбершопе Sheriff
         </p>
       </motion.div>
@@ -119,7 +140,20 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ onBack }) => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ваше имя"
-                className="w-full px-4 py-3 rounded-xl bg-sheriff-bg-elevated border border-sheriff-border text-white placeholder-sheriff-text-secondary focus:outline-none focus:border-sheriff-accent focus:ring-2 focus:ring-sheriff-accent/20 transition-all"
+                className="w-full px-4 py-3 rounded-xl text-white placeholder-white/40 focus:outline-none transition-all"
+                style={{
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.2)'
+                }}
+                onFocus={(e) => {
+                  e.target.style.boxShadow = '0 3px 10px rgba(255,255,255,0.08), inset 0 1px 0 rgba(255,255,255,0.08)';
+                  e.target.style.border = '1px solid rgba(255,255,255,0.15)';
+                }}
+                onBlur={(e) => {
+                  e.target.style.boxShadow = '0 2px 6px rgba(0,0,0,0.2)';
+                  e.target.style.border = '1px solid rgba(255,255,255,0.08)';
+                }}
                 disabled={isSubmitting}
                 required
               />
@@ -136,21 +170,34 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ onBack }) => {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+7 (___) ___-__-__"
-                className="w-full px-4 py-3 rounded-xl bg-sheriff-bg-elevated border border-sheriff-border text-white placeholder-sheriff-text-secondary focus:outline-none focus:border-sheriff-accent focus:ring-2 focus:ring-sheriff-accent/20 transition-all"
+                className="w-full px-4 py-3 rounded-xl text-white placeholder-white/40 focus:outline-none transition-all"
+                style={{
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.2)'
+                }}
+                onFocus={(e) => {
+                  e.target.style.boxShadow = '0 3px 10px rgba(255,255,255,0.08), inset 0 1px 0 rgba(255,255,255,0.08)';
+                  e.target.style.border = '1px solid rgba(255,255,255,0.15)';
+                }}
+                onBlur={(e) => {
+                  e.target.style.boxShadow = '0 2px 6px rgba(0,0,0,0.2)';
+                  e.target.style.border = '1px solid rgba(255,255,255,0.08)';
+                }}
                 disabled={isSubmitting}
                 required
               />
             </div>
 
             {/* Submit Button */}
-            <ShinyButton
+            <PremiumButton
               fullWidth
               variant="primary"
               type="submit"
               disabled={isSubmitting}
             >
               {isSubmitting ? 'Отправляем...' : 'Оставить заявку'}
-            </ShinyButton>
+            </PremiumButton>
 
             {/* Success Message */}
             {successMessage && (
@@ -184,13 +231,13 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ onBack }) => {
 
       {/* Back Button */}
       {onBack && (
-        <ShinyButton
+        <PremiumButton
           fullWidth
           variant="secondary"
           onClick={onBack}
         >
           ← Назад
-        </ShinyButton>
+        </PremiumButton>
       )}
     </div>
   );

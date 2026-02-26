@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BookOpen, MessageSquare, Image as ImageIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '../api/client';
 import {
-  getTelegramUser,
   isTelegramWebApp,
   hapticFeedback,
-  notificationFeedback,
+  getTelegramUser
 } from '../utils/telegram';
 import type { Style, HairQuizVariant } from '../types';
 import { LazyStyleCard } from '../components/LazyStyleCard';
@@ -17,12 +16,12 @@ import { Loader } from '../components/Loader';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { PrivacyPolicy } from '../components/PrivacyPolicy';
 import { HairQuizPage } from './HairQuizPage';
-import { ChatInputBar } from '../components/ChatInputBar';
+import { AiChatInput } from '../components/ui/AiChatInput';
 import { BarbershopElements } from '../components/BarbershopElements';
 import { HAIRSTYLE_CONFIGS, getHairstyleConfig, QUICK_STYLE_IDS, type HairstyleConfig } from '../config/hairstyles';
 import { GlowCard } from '../components/ui/glow-card';
 import { TubelightTabs } from '../components/ui/tubelight-tabs';
-import { ShinyButton } from '../components/ui/shiny-button';
+import { PremiumButton } from '../components/ui/PremiumButton';
 import { useShouldAnimate } from '../hooks/useLiteMode';
 import { measureTTI } from '../utils/perfDebug';
 
@@ -68,12 +67,13 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
 
   const [frontPhotoFile, setFrontPhotoFile] = useState<File | null>(null);
   const [frontPhotoPreview, setFrontPhotoPreview] = useState<string | null>(null);
+  
   const [profilePhotoFile, setProfilePhotoFile] = useState<File | null>(null);
   const [profilePhotoPreview, setProfilePhotoPreview] = useState<string | null>(null);
 
   // Result State
   const [resultImage, setResultImage] = useState<string | null>(null);
-  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
+  // resultBlob removed - no longer needed with auto-send to Telegram
   const [frontResultImage, setFrontResultImage] = useState<string | null>(null);
   const [profileResultImage, setProfileResultImage] = useState<string | null>(null);
   const [errorDetails, setErrorDetails] = useState<{ message: string; tone: 'hard' | 'soft' } | null>(null);
@@ -86,7 +86,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
   const [privacyChecked, setPrivacyChecked] = useState(false);
   const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false);
 
-  const user = getTelegramUser();
+  // const user = getTelegramUser();
 
   // --- EFFECTS ---
 
@@ -168,6 +168,8 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
     }
   }, [selectedStyleId, styles]);
 
+  // Cleanup effect removed - base64 data URLs don't need cleanup
+
   // --- HANDLERS ---
 
   const handleNextStep = () => {
@@ -177,12 +179,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
         return;
       }
       // customDescription is optional - no validation needed
-      if (styleSource === 'reference') {
-        if (!referenceFile) {
-          toast.error('Добавьте фото стрижки, которую хотите повторить.');
-          return;
-        }
-      }
+      // TEMP: allow reference flow to proceed without referenceFile
       setStep('photo');
       hapticFeedback('light');
     }
@@ -216,11 +213,21 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
   }, []);
 
   const handleReferenceUpload = useCallback((file: File | null) => {
-    if (!file) return;
+    if (!file) {
+      setReferenceFile(null);
+      setReferencePreview(null);
+      return;
+    }
+
     setReferenceFile(file);
+    
+    // Use FileReader for stable preview (fixes Android WebView black screen)
     const reader = new FileReader();
-    reader.onloadend = () => setReferencePreview(reader.result as string);
+    reader.onloadend = () => {
+      setReferencePreview(reader.result as string);
+    };
     reader.readAsDataURL(file);
+    
     hapticFeedback('medium');
   }, []);
 
@@ -230,48 +237,74 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
   };
 
   // Photo Handlers
-  const handlePhotoUpload = useCallback((file: File | null, type: 'single' | 'front' | 'profile') => {
+  const handlePhotoUpload = useCallback(async (file: File | null, type: 'single' | 'front' | 'profile', _fromCamera: boolean = false) => {
+    console.log('[HairstyleStudio] 🎯 handlePhotoUpload called', {
+      file: file,
+      fileName: file?.name,
+      fileType: file?.type,
+      fileSize: file?.size,
+      type: type,
+      hasFile: !!file
+    });
+
     if (!file) {
-        if (type === 'single') {
-            setPhotoFile(null);
-            setPhotoPreview(null);
-            setResultImage(null);
-        } else if (type === 'front') {
-            setFrontPhotoFile(null);
-            setFrontPhotoPreview(null);
-            setFrontResultImage(null);
-        } else if (type === 'profile') {
-            setProfilePhotoFile(null);
-            setProfilePhotoPreview(null);
-            setProfileResultImage(null);
-        }
-        return;
+      console.log('[HairstyleStudio] ❌ No file - clearing state');
+      // Cleanup based on type
+      if (type === 'single') {
+        setPhotoFile(null);
+        setPhotoPreview(null);
+        setResultImage(null);
+      } else if (type === 'front') {
+        setFrontPhotoFile(null);
+        setFrontPhotoPreview(null);
+        setFrontResultImage(null);
+      } else if (type === 'profile') {
+        setProfilePhotoFile(null);
+        setProfilePhotoPreview(null);
+        setProfileResultImage(null);
+      }
+      return;
     }
 
+    // Use FileReader for stable preview (fixes Android WebView black screen)
+    // iOS mirroring is now fixed on backend, no need to flip here
+    console.log('[HairstyleStudio] ✅ Creating preview for file:', file.name);
     const reader = new FileReader();
+    reader.onloadend = () => {
+      const previewUrl = reader.result as string;
+      console.log('[HairstyleStudio] ✅ Preview created (base64), length:', previewUrl?.length);
 
-    if (type === 'single') {
-      setPhotoFile(file);
-      reader.onloadend = () => setPhotoPreview(reader.result as string);
-    } else if (type === 'front') {
-      setFrontPhotoFile(file);
-      reader.onloadend = () => setFrontPhotoPreview(reader.result as string);
-    } else if (type === 'profile') {
-      setProfilePhotoFile(file);
-      reader.onloadend = () => setProfilePhotoPreview(reader.result as string);
-    }
+      if (type === 'single') {
+        console.log('[HairstyleStudio] 📸 Setting photoFile and photoPreview');
+        setPhotoFile(file);
+        setPhotoPreview(previewUrl);
+      } else if (type === 'front') {
+        console.log('[HairstyleStudio] 📸 Setting frontPhotoFile and frontPhotoPreview');
+        setFrontPhotoFile(file);
+        setFrontPhotoPreview(previewUrl);
+      } else if (type === 'profile') {
+        console.log('[HairstyleStudio] 📸 Setting profilePhotoFile and profilePhotoPreview');
+        setProfilePhotoFile(file);
+        setProfilePhotoPreview(previewUrl);
+      }
+    };
+    reader.onerror = (error) => {
+      console.error('[HairstyleStudio] ❌ FileReader error:', error);
+    };
     reader.readAsDataURL(file);
+
     hapticFeedback('medium');
   }, []);
 
   // MAIN ACTION: Try Hairstyle
   const handleTryHairstyle = async () => {
-    // Проверка чекбокса согласия - кнопка должна быть disabled, но на всякий случай
+    // Проверка чекбокса согласия
     if (!privacyChecked) {
       toast.error('Для продолжения нужно согласие на обработку фото.');
       return;
     }
 
+    // Проверка наличия фото
     if (isDualView) {
       if (!frontPhotoFile || !profilePhotoFile) {
         toast.error('Для лучшего результата нужны оба ракурса (анфас и профиль).');
@@ -287,14 +320,18 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
     let finalDescription = customDescription;
     let finalStyleId = selectedStyleId;
 
-    // finalDescription is optional - no validation needed, even for dual-view + reference
-
     setStep('processing');
     setIsLoading(true);
     setErrorDetails(null);
     hapticFeedback('heavy');
 
     try {
+      // Получаем Telegram user ID для сохранения изображения
+      const telegramUser = getTelegramUser();
+      const userId = telegramUser?.id ? String(telegramUser.id) : undefined;
+      
+      console.log('[HairstyleStudio] Telegram user ID:', userId);
+
       if (isDualView) {
         // Для reference mode обязательно должен быть referenceFile
         if (styleSource === 'reference' && !referenceFile) {
@@ -304,6 +341,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
           return;
         }
         
+        // ❗️ПРЯМАЯ ОТПРАВКА - никакой обработки файлов
         const response = await apiClient.tryHairstyleDual({
           front_photo: frontPhotoFile!,
           profile_photo: profilePhotoFile!,
@@ -313,12 +351,17 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
           mode: styleSource === 'reference' ? 'reference' : (styleSource === 'catalog' ? 'preset' : 'custom'),
           variant: selectedVariant || undefined,
           wish: userWish.trim() || undefined,
-          user_id: user?.id.toString()
+          user_id: userId
         });
 
         setFrontResultImage(response.front_image_url);
         setProfileResultImage(response.profile_image_url);
+        
+        if (response.generated_image_id) {
+          setGeneratedImageId(response.generated_image_id);
+        }
       } else {
+        // ❗️ПРЯМАЯ ОТПРАВКА - никакой обработки файлов
         const { imageUrl, imageBlob, generatedImageId: imgId } = await apiClient.tryHairstyle({
           photo: photoFile!,
           style_id: (styleSource === 'catalog') ? (finalStyleId || undefined) : undefined,
@@ -327,7 +370,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
           mode: styleSource === 'reference' ? 'reference' : (styleSource === 'catalog' ? 'preset' : 'custom'),
           variant: selectedVariant || undefined,
           wish: userWish.trim() || undefined,
-          user_id: user?.id.toString()
+          user_id: userId
         });
 
         if (!imageUrl || imageUrl.length < 10 || !imageBlob || imageBlob.size === 0) {
@@ -335,18 +378,13 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
         }
 
         setResultImage(imageUrl);
-        setResultBlob(imageBlob);
-        if (imgId) setGeneratedImageId(imgId);
+        if (imgId) {
+          setGeneratedImageId(imgId);
+        }
       }
 
       setStep('result');
-      if (isTelegramWebApp()) notificationFeedback('success');
-
-      saveToHistory({
-        thumbnail: isDualView ? frontResultImage : resultImage,
-        styleTitle: getStyleTitle(),
-        priceFrom: 1500
-      });
+      if (isTelegramWebApp()) hapticFeedback('heavy');
 
     } catch (err: unknown) {
       console.error('Try Hairstyle Error:', err);
@@ -359,36 +397,26 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
       let displayMsg = '';
       let displayTone: 'hard' | 'soft' = 'soft';
 
-      // Premium error mapping based on HTTP status and error codes
       if (status === 429) {
-        // Rate limit / too many requests
         displayMsg = '⏳ Мы уже обрабатываем ваш запрос.\nПожалуйста, подождите 20–30 секунд.';
         displayTone = 'soft';
       } else if (status === 422 || status === 400 || code === 'bad_photo') {
-        // Invalid image / face not detected
         displayMsg = '📷 Мы не смогли распознать лицо на фото.\n\nПопробуйте:\n• хорошее освещение\n• лицо прямо\n• без фильтров';
         displayTone = 'soft';
-      } else if (isDualView && (!frontPhotoFile || !profilePhotoFile)) {
-        // Dual view mode but missing photos
-        displayMsg = '📸 Для режима «Два ракурса» нам нужны оба фото.';
-        displayTone = 'soft';
       } else if (status === 504 || code === 'timeout' || msg.includes('timeout') || code === 'ECONNABORTED') {
-        // Timeout
         displayMsg = '🤖 Серверу нужно больше времени на обработку.\nПопробуйте повторить запрос через минуту.';
         displayTone = 'soft';
       } else if (status === 500 || status === 503 || msg.includes('500')) {
-        // Server error / service unavailable
         displayMsg = '🤖 Сейчас высокий спрос на генерации.\nПожалуйста, попробуйте снова через пару минут.';
         displayTone = 'soft';
       } else {
-        // Fallback for unknown errors
         displayMsg = '⚠️ Мы не смогли завершить обработку.\nПопробуйте загрузить другое фото или выбрать другой стиль.';
         displayTone = 'soft';
       }
 
       setErrorDetails({ message: displayMsg, tone: displayTone });
       setStep('result');
-      if (isTelegramWebApp()) notificationFeedback('error');
+      if (isTelegramWebApp()) hapticFeedback('medium');
 
       setIsLoading(false);
     } finally {
@@ -405,67 +433,44 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
     return 'Стрижка';
   };
 
-  const saveToHistory = (_data: unknown) => {
-    // Placeholder
-  };
+  // const saveToHistory = (_data: unknown) => {
+  //   // Placeholder
+  // };
 
   const handleDownload = async () => {
-    const now = new Date();
-    const filename = `SheriffAI_${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}.jpg`;
-    
-    // Import telegram utilities
-    const { downloadFile } = await import('../lib/telegram');
+    // Автоматическая отправка фото в чат с ботом (БЕЗ download button)
+    const { sendPhotoToTelegramChat } = await import('../utils/telegram');
     
     hapticFeedback('light');
     
-    // Скачиваем через download endpoint (с watermark)
+    // Отправляем через backend API в чат с ботом
     if (generatedImageId) {
-      const downloadUrl = `${window.location.origin}/api/generated/${generatedImageId}/download`;
       try {
-        const method = await downloadFile(downloadUrl, filename, generatedImageId);
+        const result = await sendPhotoToTelegramChat(generatedImageId);
         
-        // Показываем соответствующий toast в зависимости от метода
-        if (method === 'telegram') {
-          toast.success('Файл отправлен в Telegram');
-        } else if (method === 'blob') {
-          toast.success('Файл скачан');
-        } else if (method === 'share') {
-          toast.success('Поделиться');
-        } else if (method === 'error') {
-          toast.error('Не получилось скачать файл. Попробуйте снова.');
+        if (result === 'success') {
+          toast.success('Фото отправлено в чат с ботом! 💈');
+        } else if (result === 'no_auth') {
+          toast.error('Откройте приложение через Telegram', {
+            duration: 4000,
+            icon: '⚠️',
+          });
+        } else if (result === 'forbidden') {
+          toast.error('Подпишитесь на канал Sheriff Barber для отправки фото', {
+            duration: 4000,
+            icon: '🔒',
+          });
+        } else {
+          toast.error('Не удалось отправить фото. Попробуйте снова.');
         }
       } catch (error) {
-        console.error('Download failed:', error);
-        toast.error('Мы не смогли скачать изображение.');
+        console.error('Send to Telegram failed:', error);
+        toast.error('Ошибка при отправке в Telegram.');
       }
       return;
     }
     
-    // Fallback: blob (если нет generatedImageId)
-    if (resultBlob) {
-      const url = URL.createObjectURL(resultBlob);
-      try {
-        const method = await downloadFile(url, filename);
-        
-        // Показываем соответствующий toast
-        if (method === 'telegram') {
-          toast.success('Файл отправлен в Telegram');
-        } else if (method === 'blob') {
-          toast.success('Файл скачан');
-        } else if (method === 'share') {
-          toast.success('Поделиться');
-        } else if (method === 'error') {
-          toast.error('Не получилось скачать файл. Попробуйте снова.');
-        }
-      } catch (error) {
-        console.error('Download failed:', error);
-        toast.error('Мы не смогли скачать изображение.');
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 500);
-      }
-    } else {
-      toast.error('Мы не нашли изображение для скачивания.');
-    }
+    toast.error('Не удалось получить ID изображения.');
   };
 
   // --- RENDER ---
@@ -497,10 +502,10 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
           
           {/* Progress Text - Centered if no back button or handled via flex */}
           <div className={`flex flex-col ${onBack && step !== 'result' ? 'items-end' : 'items-center w-full'}`}>
-             <span className="text-xs font-semibold text-sheriff-accent tracking-wide uppercase">
-               {step === 'style' && 'Шаг 1 из 3'}
-               {step === 'photo' && 'Шаг 2 из 3'}
-               {step === 'result' && 'Шаг 3 из 3'}
+             <span className="text-xs font-medium text-white/50 tracking-wide uppercase">
+               {step === 'style' && 'Шаг 1'}
+               {step === 'photo' && 'Шаг 2'}
+               {step === 'result' && 'Готово'}
              </span>
           </div>
         </div>
@@ -508,9 +513,9 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
         {/* Calming Explanation */}
         <div className="text-center">
            <p className="text-sm text-white/60 font-medium">
-             {step === 'style' && 'Выберите стиль, который хотите примерить'}
-             {step === 'photo' && 'Осталось только загрузить фото'}
-             {step === 'result' && 'Ваш новый образ готов'}
+             {step === 'style' && 'Выберите стиль'}
+             {step === 'photo' && 'Добавьте фото'}
+             {step === 'result' && 'Новый образ'}
            </p>
         </div>
 
@@ -564,28 +569,49 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
 
               {/* CATALOG CONTENT */}
               {styleSource === 'catalog' && (
-                <div className="space-y-8 px-4">
+                <div className="space-y-10 px-4">
                   <div>
-                    <div className="flex items-center justify-between mb-4">
-                       <h3 className="text-base font-semibold text-white">Популярные стили</h3>
-                       <span className="text-xs text-sheriff-accent bg-sheriff-accent/10 px-2 py-1 rounded-full">⭐ Рекомендуем</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
+                    <h3 className="text-base font-semibold text-white/90 tracking-tight mb-5">Популярные стили</h3>
+                    <div className="flex flex-wrap gap-2.5">
                       {QUICK_STYLES.map((qs) => {
                          const isActive = selectedStyleId === qs.id;
                          return (
                         <motion.button
                           key={qs.id}
-                          whileHover={{ scale: 1.02 }}
-                          whileTap={{ scale: 0.98 }}
+                          whileHover={{}}
+                          whileTap={{ scale: 0.975, transition: { duration: 0.32, ease: [0.25, 0.1, 0.25, 1] } }}
                           onClick={() => handleQuickStyleSelect(qs)}
-                          className={`px-4 py-3 rounded-xl text-sm font-medium transition-all duration-300 relative overflow-hidden border ${
-                            isActive 
-                              ? 'bg-[#d4af37]/10 border-[#d4af37]/50 text-[#d4af37] shadow-[0_0_15px_rgba(212,175,55,0.15)]' 
-                              : 'bg-[#1A1A1A] border-white/5 text-white/60 hover:border-white/10 hover:text-white'
-                          }`}
+                          className="relative px-3.5 py-2 rounded-full text-[11.5px] font-medium transition-all duration-300 select-none overflow-hidden"
+                          style={{
+                            color: isActive ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.75)',
+                            background: isActive 
+                              ? 'linear-gradient(145deg, #1a1a1a 0%, #0e0e0e 100%)'
+                              : 'linear-gradient(145deg, #0e0e0e 0%, #0a0a0a 100%)',
+                            border: `1px solid ${isActive ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.06)'}`,
+                            boxShadow: isActive
+                              ? `
+                                inset 0 1px 0 rgba(255,255,255,0.1),
+                                inset 0 -3px 12px rgba(0,0,0,0.5),
+                                0 6px 18px rgba(0,0,0,0.4),
+                                0 0 20px rgba(201,162,77,0.08)
+                              `
+                              : `
+                                inset 0 1px 0 rgba(255,255,255,0.06),
+                                inset 0 -2px 10px rgba(0,0,0,0.45),
+                                0 4px 14px rgba(0,0,0,0.35)
+                              `,
+                            textShadow: isActive ? '0 1px 2px rgba(0,0,0,0.4)' : '0 1px 1px rgba(0,0,0,0.3)',
+                          }}
                         >
-                          <span className="relative z-10 flex items-center gap-2">
+                          {isActive && (
+                            <div className="absolute inset-0 rounded-xl pointer-events-none"
+                              style={{
+                                background: 'radial-gradient(circle at 50% 18%, rgba(255,255,255,0.08) 0%, transparent 60%)',
+                              }}
+                            />
+                          )}
+                          <div className="absolute inset-x-1 top-0 h-px bg-gradient-to-r from-transparent via-white/12 to-transparent" />
+                          <span className="relative z-10">
                             {qs.title}
                           </span>
                         </motion.button>
@@ -596,8 +622,8 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
 
 
                   <div>
-                    <h3 className="text-sm font-bold text-white mb-3">Все модели</h3>
-                    <div className="grid grid-cols-2 gap-3">
+                    <h3 className="text-base font-bold text-white mb-4">Каталог</h3>
+                    <div className="grid grid-cols-2 gap-4">
                       {stylesLoading ? (
                         [1, 2, 3, 4].map(i => (
                           <div key={i} className="h-48 bg-sheriff-bg-elevated rounded-2xl animate-pulse border border-sheriff-border" />
@@ -605,13 +631,13 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                       ) : styles.length === 0 ? (
                         <div className="col-span-2 text-center py-8 text-sheriff-muted">
                           <p className="mb-3">Стили временно недоступны</p>
-                          <ShinyButton
+                          <PremiumButton
                             onClick={loadStyles}
                             variant="secondary"
                             className="px-4 py-2 text-sm"
                           >
                             Повторить загрузку
-                          </ShinyButton>
+                          </PremiumButton>
                         </div>
                       ) : (
                         styles.map(s => {
@@ -654,32 +680,60 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
               {/* CUSTOM CONTENT */}
               {styleSource === 'custom' && (
                 <div className="space-y-4">
-                  <ChatInputBar
+                  <AiChatInput
                     value={customDescription}
-                    onChange={setCustomDescription}
-                    onSend={handleNextStep}
+                    onValueChange={setCustomDescription}
+                    onSend={(msg: string) => {
+                      setCustomDescription(msg);
+                      if (msg.trim().length >= 3) {
+                        handleNextStep();
+                      }
+                    }}
                     placeholder="Опишите стрижку..."
-                    maxRows={6}
+                    allowImageAttach={false}
                   />
 
                   <div className="flex flex-wrap gap-2 mt-4">
                     <span className="w-full text-xs text-sheriff-muted uppercase tracking-wider mb-1">Примеры для вдохновения:</span>
                     {[
+                      { label: 'Как у Хабиба Нурмагомедова', prompt: 'стрижка как у Хабиба Нурмагомедова, natural short fade, коротко, просто, брутально' },
                       { label: 'Как у Томаса Шелби', prompt: 'стрижка как у Томаса Шелби, короткие виски, текстурный верх' },
-                      { label: 'Как у Джейсона Стейтема', prompt: 'стрижка как у Джейсона Стейтема, очень коротко, брутально' },
-                      { label: 'Как у Брэда Питта (Fury)', prompt: 'стрижка как у Брэда Питта в фильме Ярость, сликбэк, выбритые виски' },
-                      { label: 'Текстурный кроп', prompt: 'текстурный кроп, рваная челка, фейд' }
-                    ].map((item) => (
+                      { label: 'Как у Джейсона Стейтема', prompt: 'стрижка как у Джейсона Стейтема, очень коротко, брутально' }
+                    ].map((item) => {
+                      const isActive = customDescription === item.prompt;
+                      return (
                       <motion.button
                         key={item.label}
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => setCustomDescription(item.prompt)}
-                        className="px-3 py-2 rounded-xl bg-white/5 border border-sheriff-border text-xs text-sheriff-text-secondary hover:bg-white/10 hover:border-sheriff-accent/30 hover:text-white transition-all text-left"
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ 
+                          scale: 0.98,
+                          transition: { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
+                        }}
+                        onClick={() => {
+                          setCustomDescription(item.prompt);
+                          if (isTelegramWebApp()) {
+                            hapticFeedback('light');
+                          }
+                        }}
+                        className="px-3 py-2 rounded-xl text-xs text-left transition-all duration-200"
+                        style={{
+                          background: isActive
+                            ? 'linear-gradient(145deg, #1a1a1a 0%, #0e0e0e 100%)'
+                            : 'linear-gradient(145deg, #0e0e0e 0%, #0a0a0a 100%)',
+                          color: isActive ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.75)',
+                          border: isActive 
+                            ? '1px solid rgba(255, 255, 255, 0.12)' 
+                            : '1px solid rgba(255, 255, 255, 0.06)',
+                          boxShadow: isActive
+                            ? 'inset 0 1px 0 rgba(255,255,255,0.1), inset 0 -3px 12px rgba(0,0,0,0.5), 0 6px 18px rgba(0,0,0,0.4)'
+                            : 'inset 0 1px 0 rgba(255,255,255,0.06), inset 0 -2px 10px rgba(0,0,0,0.45), 0 4px 14px rgba(0,0,0,0.35)',
+                          textShadow: isActive ? '0 1px 2px rgba(0,0,0,0.4)' : '0 1px 1px rgba(0,0,0,0.3)',
+                        }}
                       >
                         {item.label}
                       </motion.button>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Inline CTA for Custom */}
@@ -692,12 +746,12 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                         transition={{ duration: 0.3, ease: "easeOut" }}
                         className="mt-8 mb-8"
                       >
-                        <ShinyButton
+                        <PremiumButton
                           fullWidth
                           onClick={handleNextStep}
                         >
                           Далее: Загрузить фото →
-                        </ShinyButton>
+                        </PremiumButton>
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -709,28 +763,24 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
               {/* REFERENCE CONTENT */}
               {styleSource === 'reference' && (
                 <div className="space-y-6">
-                  <motion.div 
-                    whileHover={{ scale: 1.01 }}
-                    className="border-2 border-dashed border-sheriff-border rounded-2xl p-6 text-center hover:bg-white/5 hover:border-sheriff-accent/30 transition-all cursor-pointer relative"
-                  >
-                    <input type="file" accept="image/*" onChange={(e) => handleReferenceUpload(e.target.files?.[0] || null)} className="absolute inset-0 opacity-0 cursor-pointer" />
-                    {referencePreview ? (
-                      <img src={referencePreview} alt="Ref" className="h-48 w-full object-contain rounded-xl mx-auto" />
-                    ) : (
-                      <div className="py-8">
-                        <div className="text-4xl mb-2">🖼️</div>
-                        <p className="text-sm font-medium text-white">Загрузить фото стрижки</p>
-                      </div>
-                    )}
-                  </motion.div>
-
+                  <div className="photo-uploader">
+                    <PhotoUploader
+                      preview={referencePreview}
+                      onPhotoSelect={handleReferenceUpload}
+                      title="Фото стрижки"
+                      subtitle="JPG или PNG, до 10 МБ"
+                    />
+                  </div>
                   <div className="space-y-2">
-                    <ChatInputBar
-                      value={customDescription}
-                      onChange={setCustomDescription}
-                      onSend={handleNextStep}
+                    <AiChatInput
+                      onSend={(msg: string) => {
+                        setCustomDescription(msg);
+                        if (referencePreview || msg.trim().length >= 3) {
+                          handleNextStep();
+                        }
+                      }}
                       placeholder="Уточнения (опционально)..."
-                      maxRows={4}
+                      allowImageAttach={false}
                     />
                   </div>
 
@@ -744,12 +794,12 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                         transition={{ duration: 0.3, ease: "easeOut" }}
                         className="mt-8 mb-8"
                       >
-                        <ShinyButton
+                        <PremiumButton
                           fullWidth
                           onClick={handleNextStep}
                         >
                           Далее: Загрузить фото →
-                        </ShinyButton>
+                        </PremiumButton>
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -770,23 +820,44 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
               transition={{ duration: shouldAnimate ? 0.25 : 0.1, ease: "easeOut" }}
               style={{ touchAction: 'pan-y' }}
             >
-              <div className="text-xs text-sheriff-accent uppercase tracking-wider mb-1">Шаг 2</div>
-              <h2 className="text-2xl font-semibold text-white mb-1">Загрузите фото</h2>
+              <div className="text-xs text-white/50 uppercase tracking-wider mb-1">Шаг 2</div>
+              <h2 className="text-2xl font-semibold text-white mb-1">Ваше фото</h2>
               <div className="mb-6" />
 
 
               <GlowCard glowColor="gold" customSize className="mb-6">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-white">Режим "Два ракурса"</span>
+                  <span className="text-sm font-medium text-white">Два ракурса</span>
                   <motion.button
-                    whileTap={{ scale: 0.95 }}
+                    whileTap={{ scale: 0.98 }}
                     onClick={() => setIsDualView(!isDualView)}
-                    className={`w-12 h-7 rounded-full p-1 transition-colors ${isDualView ? 'bg-sheriff-accent' : 'bg-white/10'}`}
+                    transition={{ duration: 0.28, ease: [0.25, 0.1, 0.25, 1] }}
+                    className="w-[52px] h-[31px] rounded-full relative"
+                    style={{
+                      background: isDualView 
+                        ? 'linear-gradient(145deg, #D4AF37 0%, #B8962F 100%)'
+                        : 'linear-gradient(145deg, #0B0B0D 0%, #141416 100%)',
+                      boxShadow: isDualView 
+                        ? 'inset 0 1.5px 0 rgba(212,175,55,0.15), inset 0 -3px 12px rgba(0,0,0,0.55), 0 6px 16px rgba(0,0,0,0.4)'
+                        : 'inset 0 1.5px 0 rgba(255,255,255,0.06), inset 0 -3px 12px rgba(0,0,0,0.6), 0 6px 16px rgba(0,0,0,0.4)',
+                      border: `1px solid ${isDualView ? 'rgba(212,175,55,0.25)' : 'rgba(255,255,255,0.05)'}`,
+                      transition: 'all 380ms cubic-bezier(0.25, 0.1, 0.25, 1)',
+                    }}
                   >
                     <motion.div 
-                      animate={{ x: isDualView ? 20 : 0 }}
-                      transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                      className="w-5 h-5 rounded-full bg-white shadow-sm" 
+                      animate={{ x: isDualView ? 23 : 2 }}
+                      transition={{ 
+                        duration: 0.42, 
+                        ease: [0.25, 0.1, 0.25, 1],
+                        type: "spring",
+                        stiffness: 180,
+                        damping: 22
+                      }}
+                      className="absolute top-[2px] w-[27px] h-[27px] rounded-full"
+                      style={{
+                        background: 'linear-gradient(145deg, #e8e8e8 0%, #d4d4d4 100%)',
+                        boxShadow: '0 3px 10px rgba(0,0,0,0.4), inset 0 1.5px 0 rgba(255,255,255,0.5), inset 0 -1.5px 3px rgba(0,0,0,0.15)'
+                      }}
                     />
                   </motion.button>
                 </div>
@@ -794,19 +865,28 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
 
               {isDualView ? (
                 <div className="space-y-4">
-                  <div>
+                  <div className="photo-uploader">
                     <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Анфас</label>
-                    <PhotoUploader preview={frontPhotoPreview} onPhotoSelect={(f) => handlePhotoUpload(f, 'front')} />
+                    <PhotoUploader 
+                      preview={frontPhotoPreview} 
+                      onPhotoSelect={(f: File | null, fromCamera?: boolean) => handlePhotoUpload(f, 'front', fromCamera || false)} 
+                    />
                   </div>
-                  <div>
+                  <div className="photo-uploader">
                     <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Профиль</label>
-                    <PhotoUploader preview={profilePhotoPreview} onPhotoSelect={(f) => handlePhotoUpload(f, 'profile')} />
+                    <PhotoUploader 
+                      preview={profilePhotoPreview} 
+                      onPhotoSelect={(f: File | null, fromCamera?: boolean) => handlePhotoUpload(f, 'profile', fromCamera || false)} 
+                    />
                   </div>
                 </div>
               ) : (
-                <div>
+                <div className="photo-uploader">
                   <label className="block text-xs text-sheriff-muted mb-2 uppercase tracking-wider">Ваше фото</label>
-                  <PhotoUploader preview={photoPreview} onPhotoSelect={(f) => handlePhotoUpload(f, 'single')} />
+                  <PhotoUploader 
+                    preview={photoPreview} 
+                    onPhotoSelect={(f: File | null, fromCamera?: boolean) => handlePhotoUpload(f, 'single', fromCamera || false)} 
+                  />
                 </div>
               )}
 
@@ -841,30 +921,56 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                         {hasVariants && (
                           <div>
                             <label className="block text-xs text-sheriff-muted mb-2">Вариант стрижки:</label>
-                            <div className="flex flex-wrap gap-2">
-                              {variations.map((variant) => (
-                                <button
-                                  key={variant}
-                                  onClick={() => {
-                                    setSelectedVariant(variant);
-                                    hapticFeedback('light');
-                                  }}
-                                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
-                                    selectedVariant === variant
-                                      ? 'bg-sheriff-accent text-black shadow-[0_0_20px_rgba(212,175,55,0.4)]'
-                                      : 'bg-white/5 text-white border border-white/10 hover:bg-white/10'
-                                  }`}
-                                >
-                                  {variant}
-                                </button>
-                              ))}
+                            <div className="relative flex items-center gap-1 p-1 rounded-2xl" style={{
+                              background: 'linear-gradient(150deg, #0a0a0d 0%, #0e0e11 100%)',
+                              border: '1px solid rgba(255, 255, 255, 0.08)',
+                              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.04), inset 0 -2px 8px rgba(0, 0, 0, 0.6), 0 8px 20px rgba(0, 0, 0, 0.5)'
+                            }}>
+                              {variations.map((variant) => {
+                                const isActive = selectedVariant === variant;
+                                return (
+                                  <button
+                                    key={variant}
+                                    onClick={() => {
+                                      setSelectedVariant(variant);
+                                      hapticFeedback('light');
+                                    }}
+                                    className="relative flex-1 flex items-center justify-center py-2 px-3 rounded-xl transition-all duration-200 outline-none select-none"
+                                    style={{
+                                      color: isActive ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.55)',
+                                      zIndex: isActive ? 2 : 1
+                                    }}
+                                  >
+                                    {isActive && (
+                                      <motion.div
+                                        layoutId="variant-highlight"
+                                        className="absolute inset-0 rounded-xl"
+                                        transition={{
+                                          duration: 0.28,
+                                          ease: [0.25, 0.1, 0.25, 1]
+                                        }}
+                                        style={{
+                                          background: 'linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%)',
+                                          border: '1px solid rgba(255, 255, 255, 0.08)',
+                                          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -2px 8px rgba(0, 0, 0, 0.45), 0 8px 18px rgba(0, 0, 0, 0.35)'
+                                        }}
+                                      />
+                                    )}
+                                    <span className="relative z-10 text-xs font-medium" style={{
+                                      textShadow: isActive ? '0 1px 2px rgba(0,0,0,0.35)' : '0 1px 1px rgba(0,0,0,0.25)'
+                                    }}>
+                                      {variant}
+                                    </span>
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         )}
                       </div>
                     </GlowCard>
                     
-                    {/* Wish Textarea */}
+                    {/* Wish Textarea - Apple/Vision Pro Style */}
                     <div>
                       <label className="block text-xs text-sheriff-muted mb-2">Пожелания (необязательно):</label>
                       <textarea
@@ -873,9 +979,9 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                         placeholder="Опишите пожелания"
                         maxLength={300}
                         rows={2}
-                        className="w-full px-4 py-3 rounded-xl bg-sheriff-bg-elevated border border-sheriff-border text-white text-sm placeholder-sheriff-text-secondary focus:outline-none focus:border-sheriff-accent focus:ring-2 focus:ring-sheriff-accent/20 transition-all resize-none"
+                        className="w-full min-h-[96px] px-4 py-3 rounded-[18px] bg-white/10 backdrop-blur-[24px] text-white/90 placeholder-white/40 font-normal tracking-[-0.01em] leading-[1.45] shadow-[inset_0_1px_1px_rgba(255,255,255,0.25),_0_12px_30px_rgba(0,0,0,0.35)] outline-none transition-all duration-200 ease-out focus:bg-white/14 resize-none"
                       />
-                      <p className="text-[10px] text-sheriff-muted mt-1">
+                      <p className="text-[10px] text-sheriff-muted mt-1.5">
                         {userWish.length}/300 символов
                       </p>
                     </div>
@@ -902,13 +1008,13 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                   transition={{ duration: 0.3, ease: "easeOut" }}
                   className="mt-4 mb-8"
                 >
-                  <ShinyButton
+                  <PremiumButton
                     fullWidth
                     onClick={handleTryHairstyle}
                     disabled={!privacyChecked || isLoading}
                   >
-                    {isLoading ? 'Генерирую...' : '✨ Примерить стрижку'}
-                  </ShinyButton>
+                    {isLoading ? 'Генерирую...' : 'Примерить стрижку'}
+                  </PremiumButton>
                 </motion.div>
               )}
 
@@ -942,13 +1048,50 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
               {errorDetails ? (
                 <ErrorBanner message={errorDetails.message} tone={errorDetails.tone} onRetry={() => setStep('photo')} />
               ) : (
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-bold text-white">Готово! Вот ваш новый образ 👇</h2>
-                    <span className="px-3 py-1 rounded-full bg-sheriff-accent/20 text-sheriff-accent text-xs font-medium border border-sheriff-accent/30">
-                      {getStyleTitle()}
-                    </span>
-                  </div>
+                <div className="space-y-5 px-4">
+                  {/* Header - Typography Only */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 15 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, ease: [0.25, 0.1, 0.25, 1] }}
+                    className="space-y-4 mb-5"
+                  >
+                    <h2 
+                      className="text-[24px] leading-[1.15]"
+                      style={{
+                        fontWeight: 400,
+                        letterSpacing: '-0.02em',
+                        color: 'rgba(255, 255, 255, 0.95)'
+                      }}
+                    >
+                      Ваш новый образ
+                    </h2>
+                    
+                    {/* Style Badge - ONLY 3D Element */}
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.94 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.3, ease: [0.25, 0.1, 0.25, 1], delay: 0.1 }}
+                      className="inline-flex"
+                    >
+                      <span 
+                        className="inline-flex items-center px-4 py-2 rounded-[20px]"
+                        style={{
+                          background: 'linear-gradient(145deg, rgba(10,10,10,0.95) 0%, rgba(25,25,25,0.9) 100%)',
+                          backdropFilter: 'blur(20px)',
+                          WebkitBackdropFilter: 'blur(20px)',
+                          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06), 0 4px 16px rgba(0,0,0,0.4)',
+                          border: 'none',
+                          fontSize: '16px',
+                          fontWeight: 500,
+                          letterSpacing: '0.01em',
+                          color: 'rgba(255, 255, 255, 0.85)'
+                        }}
+                      >
+                        {getStyleTitle()}
+                      </span>
+                    </motion.div>
+                  </motion.div>
                   
                   <GlowCard glowColor="gold" customSize>
                     {(() => {
@@ -981,14 +1124,14 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                   </GlowCard>
 
                   <div className="flex gap-3">
-                    <ShinyButton
+                    <PremiumButton
                       onClick={resetFlow}
                       variant="secondary"
                       className="flex-1"
                     >
                       Ещё раз
-                    </ShinyButton>
-                    <ShinyButton
+                    </PremiumButton>
+                    <PremiumButton
                       variant="primary"
                       className="flex-1"
                       onClick={() => {
@@ -996,7 +1139,7 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
                       }}
                     >
                       📅 Записаться
-                    </ShinyButton>
+                    </PremiumButton>
                   </div>
                 </div>
               )}
@@ -1036,12 +1179,12 @@ export const HairstyleStudio: React.FC<HairstyleStudioProps> = ({ initialQuizVar
             }}
           >
             <div className="mx-auto max-w-md w-full pb-3">
-              <ShinyButton
+              <PremiumButton
                 fullWidth
                 onClick={handleNextStep}
               >
                 Далее: Загрузить фото →
-              </ShinyButton>
+              </PremiumButton>
             </div>
           </motion.div>
         )}
@@ -1058,11 +1201,29 @@ const PrivacyConsent: React.FC<{
 }> = ({ checked, onChange, onShowPolicy }) => {
   return (
     <div 
-      className="mx-4 mb-3 p-4 rounded-xl bg-white/5 border border-white/5 flex items-center gap-3 animate-in slide-in-from-bottom-2 fade-in duration-300"
+      className="mx-4 mb-3 p-4 rounded-xl flex items-center gap-3 animate-in slide-in-from-bottom-2 fade-in duration-300"
       onClick={() => onChange(!checked)}
+      style={{
+        background: 'linear-gradient(145deg, #0b0b0d 0%, #070708 100%)',
+        border: '1px solid rgba(255, 255, 255, 0.05)',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06), inset 0 -3px 10px rgba(0,0,0,0.55), 0 8px 18px rgba(0,0,0,0.35)',
+      }}
     >
-      <div className={`w-5 h-5 rounded flex items-center justify-center transition-colors ${checked ? 'bg-[#d4af37]' : 'bg-white/10 border border-white/20'}`}>
-        {checked && <span className="text-black text-xs font-bold">✓</span>}
+      <div 
+        className="w-5 h-5 rounded flex items-center justify-center transition-all"
+        style={{
+          background: checked 
+            ? 'linear-gradient(145deg, #D4AF37 0%, #B8962F 100%)'
+            : 'linear-gradient(145deg, #0c0c0f 0%, #09090b 100%)',
+          border: checked ? '1px solid rgba(212,175,55,0.35)' : '1px solid rgba(255,255,255,0.08)',
+          boxShadow: checked
+            ? 'inset 0 1px 0 rgba(255,255,255,0.08), inset 0 -2px 6px rgba(0,0,0,0.45), 0 2px 8px rgba(0,0,0,0.35)'
+            : 'inset 0 1px 0 rgba(255,255,255,0.05), inset 0 -2px 6px rgba(0,0,0,0.45), 0 2px 8px rgba(0,0,0,0.3)',
+          transform: checked ? 'scale(1)' : 'scale(0.98)',
+          transition: 'all 220ms cubic-bezier(0.25, 0.1, 0.25, 1)',
+        }}
+      >
+        {checked && <span className="text-[#0b0b0d] text-xs font-bold">✓</span>}
       </div>
       <div className="text-sm text-white/60 font-medium select-none flex-1">
         Я согласен на обработку{' '}

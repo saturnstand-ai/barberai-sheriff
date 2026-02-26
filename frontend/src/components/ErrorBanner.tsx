@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { ShinyButton } from './ui/shiny-button';
+import { PremiumButton } from './ui/PremiumButton';
 
 interface ErrorBannerProps {
   message: string;
@@ -46,14 +46,14 @@ export const ErrorBanner: React.FC<ErrorBannerProps> = ({
           )}
         </div>
       </div>
-      <ShinyButton
+      <PremiumButton
         onClick={onRetry}
         variant="secondary"
         fullWidth
         className="text-sm h-12"
       >
         {buttonText}
-      </ShinyButton>
+      </PremiumButton>
     </motion.div>
   );
 };

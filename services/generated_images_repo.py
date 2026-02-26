@@ -38,6 +38,7 @@ class GeneratedImagesRepo:
                 CREATE TABLE IF NOT EXISTS generated_images (
                     id TEXT PRIMARY KEY,
                     user_id TEXT NOT NULL,
+                    telegram_chat_id TEXT,
                     style_id TEXT,
                     style_title TEXT,
                     mode TEXT,
@@ -46,6 +47,12 @@ class GeneratedImagesRepo:
                     sent_to_telegram INTEGER DEFAULT 0
                 )
             """)
+            # Backward-compatible migration: add telegram_chat_id column if DB already exists
+            try:
+                conn.execute("ALTER TABLE generated_images ADD COLUMN telegram_chat_id TEXT")
+            except sqlite3.OperationalError:
+                # Column already exists
+                pass
             conn.execute("CREATE INDEX IF NOT EXISTS idx_user_id ON generated_images(user_id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_created_at ON generated_images(created_at)")
             conn.commit()
@@ -57,6 +64,7 @@ class GeneratedImagesRepo:
         style_id: Optional[str] = None,
         style_title: Optional[str] = None,
         mode: Optional[str] = None,
+        telegram_chat_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Сохраняет сгенерированное изображение.
@@ -85,9 +93,9 @@ class GeneratedImagesRepo:
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute("""
                 INSERT INTO generated_images 
-                (id, user_id, style_id, style_title, mode, image_path, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (image_id, user_id, style_id, style_title, mode, str(file_path), timestamp))
+                (id, user_id, telegram_chat_id, style_id, style_title, mode, image_path, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (image_id, user_id, telegram_chat_id, style_id, style_title, mode, str(file_path), timestamp))
             conn.commit()
         
         logger.info(f"Saved generated image: id={image_id}, user={user_id}, style={style_id}")
@@ -95,6 +103,7 @@ class GeneratedImagesRepo:
         return {
             "id": image_id,
             "user_id": user_id,
+            "telegram_chat_id": telegram_chat_id,
             "style_id": style_id,
             "style_title": style_title,
             "mode": mode,

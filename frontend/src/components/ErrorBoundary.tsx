@@ -1,5 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
-import { ShinyButton } from './ui/shiny-button';
+import { PremiumButton } from './ui/PremiumButton';
 
 interface Props {
   children: ReactNode;
@@ -34,13 +34,13 @@ export class ErrorBoundary extends Component<Props, State> {
             <p className="text-sm text-sheriff-text-secondary mb-4">
               {this.state.error?.message || 'Произошла ошибка при загрузке приложения'}
             </p>
-            <ShinyButton
+            <PremiumButton
               onClick={() => window.location.reload()}
               variant="primary"
               fullWidth
             >
               Перезагрузить
-            </ShinyButton>
+            </PremiumButton>
           </div>
         </div>
       );

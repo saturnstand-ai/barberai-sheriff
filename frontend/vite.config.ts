@@ -14,6 +14,7 @@ export default defineConfig(({ mode }) => {
   const apiBaseUrl = env.VITE_API_BASE_URL || `http://localhost:${apiPort}`;
 
   return {
+    base: './',
     plugins: [react()],
     server: {
       port: 3002, // Sheriff фронтенд на порту 3002

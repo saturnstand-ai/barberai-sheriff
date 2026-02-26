@@ -12,7 +12,7 @@ import { apiClient } from '../api/client';
 // Lazy load heavy HairstyleStudio component
 const HairstyleStudio = lazy(() => import('./HairstyleStudio').then(m => ({ default: m.HairstyleStudio })));
 import { HairQuizPage } from './HairQuizPage';
-import { HairFaqPage } from './HairFaqPage';
+import { AiConsultationPage } from './AiConsultationPage';
 import { TrainingPage } from './TrainingPage';
 import { PromotionsPage } from './PromotionsPage';
 // Lazy load ShopTab
@@ -27,7 +27,7 @@ import { useLiteModeContext } from '../hooks/useLiteMode';
 import { debugScrollContainer } from '../utils/perfDebug';
 
 // Premium UI Components
-import { ShinyButton } from '../components/ui/shiny-button';
+import { PremiumButton } from '../components/ui/PremiumButton';
 import { TubelightNavbar } from '../components/ui/tubelight-navbar';
 import { SupportFooter } from '../components/SupportFooter';
 
@@ -39,7 +39,6 @@ interface ActionCard {
   title: string;
   description: string;
   icon: React.ReactNode;
-  color?: string;
 }
 
 // --- ICONS (Inline SVG) ---
@@ -105,7 +104,7 @@ const YCLIENTS_BOOKING_URL = "https://n1689603.yclients.com/";
 
 // --- DATA ---
 const ACTION_CARDS: ActionCard[] = [
-  { id: 'hairstyle', title: 'Примерить стрижку', description: 'AI-студия', icon: <Icons.Scissors />, color: 'var(--accent)' },
+  { id: 'hairstyle', title: 'Примерить стрижку', description: 'AI-студия', icon: <Icons.Scissors /> },
   { id: 'quiz', title: 'Подбор стиля', description: '6 вопросов', icon: <Icons.Brain /> },
   { id: 'faq', title: 'AI консультация', description: 'Чат с профи', icon: <Icons.Message /> },
   { id: 'booking', title: 'Записаться', description: 'К мастерам Sheriff', icon: <Icons.Calendar /> },
@@ -292,7 +291,7 @@ export const MainAppPage: React.FC = () => {
       case 'quiz':
         return <HairQuizPage onVariantSelect={handleQuizVariantSelect} onBack={() => handleViewChange('home')} />;
       case 'faq':
-        return <HairFaqPage />;
+        return <AiConsultationPage />;
       case 'booking':
         // Redirect to Yclients instead of showing booking tab
         window.open(YCLIENTS_BOOKING_URL, '_blank', 'noopener,noreferrer');
@@ -322,42 +321,42 @@ export const MainAppPage: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5 }}
             >
-              {/* Logo */}
               <div className="mb-4">
                 <img 
                   src={BRAND.logos.horizontal} 
                   alt={BRAND.name}
-                  className="h-20 w-auto object-contain drop-shadow-[0_0_30px_rgba(212,175,55,0.3)]"
+                  className="h-20 w-auto object-contain"
+                  style={{ filter: 'drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4))' }}
                   onError={(e) => {
                     e.currentTarget.style.display = 'none';
                     const fallback = e.currentTarget.nextElementSibling as HTMLElement;
                     if (fallback) fallback.style.display = 'flex';
                   }}
                 />
-                {/* Fallback */}
                 <div className="hidden items-center gap-3">
-                  <div className="w-14 h-14 rounded-full bg-sheriff-accent/10 flex items-center justify-center text-sheriff-accent border border-sheriff-accent/30 shadow-[0_0_30px_rgba(212,175,55,0.3)]">
-                <Icons.Scissors />
+                  <div className="w-14 h-14 rounded-full bg-white/5 flex items-center justify-center text-white/80 border border-white/10">
+                    <Icons.Scissors />
                   </div>
                   <h1 className="text-3xl font-heading font-bold text-white tracking-wider">{BRAND.name}</h1>
                 </div>
               </div>
               
-              {/* Tagline */}
-              <p className="text-sm text-sheriff-text-secondary text-center max-w-xs mb-6">
+              <p 
+                className="text-sm text-center max-w-xs mb-6"
+                style={{ color: 'rgba(255, 255, 255, 0.6)' }}
+              >
                 {BRAND.description}
               </p>
 
-              {/* Explosive CTA Button */}
               <div className="w-full max-w-[280px]">
-                <ShinyButton
+                <PremiumButton
                   fullWidth
                   variant="primary"
                   onClick={() => handleViewChange('hairstyle')}
-                  className="text-lg shadow-2xl"
+                  className="text-lg"
                 >
-                  ✨ Примерить стрижку
-                </ShinyButton>
+                  Примерить стрижку
+                </PremiumButton>
               </div>
             </motion.div>
 
@@ -368,20 +367,35 @@ export const MainAppPage: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.4, duration: 0.5 }}
             >
-              <h2 className="text-sm font-bold text-amber-300/70 uppercase tracking-wider px-1">
+              <h2 
+                className="text-sm font-medium px-1"
+                style={{ 
+                  color: 'rgba(255, 255, 255, 0.65)',
+                  textShadow: '0 1px 2px rgba(0, 0, 0, 0.3)'
+                }}
+              >
                 Возможности
               </h2>
             <div className="grid grid-cols-2 gap-3">
               {ACTION_CARDS.map((card, index) => {
-                const isHairstyle = card.id === 'hairstyle';
                 return (
                   <motion.button
                     key={card.id}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.5 + index * 0.05, duration: 0.25 }}
-                      whileHover={{ scale: 1.02, y: -4 }}
-                    whileTap={{ scale: 0.97 }}
+                    transition={{ 
+                      delay: 0.5 + index * 0.05, 
+                      duration: 0.25,
+                      ease: [0.25, 0.1, 0.25, 1]
+                    }}
+                    whileHover={{ 
+                      y: -1,
+                      transition: { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
+                    }}
+                    whileTap={{ 
+                      scale: 0.96,
+                      transition: { duration: 0.1, ease: [0.25, 0.1, 0.25, 1] }
+                    }}
                     onClick={() => {
                       if (card.id === 'booking') {
                         window.open(YCLIENTS_BOOKING_URL, '_blank', 'noopener,noreferrer');
@@ -389,41 +403,119 @@ export const MainAppPage: React.FC = () => {
                         handleViewChange(card.id);
                       }
                     }}
-                      className={`
-                        relative overflow-hidden
-                        bg-[#050509]/90 border border-amber-500/15
-                        p-4 rounded-2xl flex flex-col justify-between h-[120px] text-left 
-                        group transition-all duration-300
-                        hover:border-amber-500/30 hover:shadow-[0_0_40px_rgba(250,204,21,0.18)]
-                        ${isHairstyle ? 'shadow-[0_0_25px_rgba(212,175,55,0.12)]' : ''}
-                      `}
+                    className="relative overflow-hidden p-4 rounded-2xl flex flex-col justify-between h-[120px] text-left group"
+                    style={{
+                      background: 'linear-gradient(145deg, #0E0E0E 0%, #141414 100%)',
+                      border: '1px solid rgba(255, 255, 255, 0.2)',
+                      boxShadow: `
+                        inset 0 1px 0 rgba(255, 255, 255, 0.18),
+                        inset 0 -2px 0 rgba(0, 0, 0, 0.5),
+                        0 3px 8px rgba(0, 0, 0, 0.4)
+                      `,
+                      transition: 'all 0.25s ease-out',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.boxShadow = `
+                        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+                        inset 0 -2px 0 rgba(0, 0, 0, 0.5),
+                        0 5px 12px rgba(0, 0, 0, 0.45)
+                      `;
+                      e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.25)';
+                      e.currentTarget.style.transform = 'translateY(-1px)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.boxShadow = `
+                        inset 0 1px 0 rgba(255, 255, 255, 0.18),
+                        inset 0 -2px 0 rgba(0, 0, 0, 0.5),
+                        0 3px 8px rgba(0, 0, 0, 0.4)
+                      `;
+                      e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.2)';
+                      e.currentTarget.style.transform = 'translateY(0)';
+                    }}
+                    onMouseDown={(e) => {
+                      e.currentTarget.style.boxShadow = `
+                        inset 0 1px 0 rgba(255, 255, 255, 0.02),
+                        inset 0 2px 4px rgba(0, 0, 0, 0.4),
+                        0 1px 2px rgba(0, 0, 0, 0.4)
+                      `;
+                    }}
+                    onMouseUp={(e) => {
+                      e.currentTarget.style.boxShadow = `
+                        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+                        inset 0 -2px 0 rgba(0, 0, 0, 0.5),
+                        0 5px 12px rgba(0, 0, 0, 0.45)
+                      `;
+                    }}
+                  >
+                    {/* Top highlight - VISIBLE light reflection for 3D depth */}
+                    <div 
+                      className="absolute top-0 left-0 right-0 h-[2px] opacity-80 pointer-events-none"
                       style={{
-                        backgroundImage: 'linear-gradient(180deg, rgba(5,5,9,0.95) 0%, rgba(12,12,15,0.9) 100%)',
+                        background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.25), transparent)'
                       }}
-                    >
-                      {/* Hover glow effect */}
-                      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none">
-                        <div 
-                          className="absolute inset-0"
-                          style={{
-                            background: isHairstyle 
-                              ? 'radial-gradient(circle at 50% 50%, rgba(250,204,21,0.12) 0%, transparent 70%)'
-                              : 'radial-gradient(circle at 50% 50%, rgba(250,204,21,0.06) 0%, transparent 70%)',
-                          }}
-                        />
-                      </div>
+                    />
 
-                      <div
-                        className={`relative z-10 w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 ${isHairstyle
-                          ? 'bg-amber-400/10 border border-amber-500/30 text-amber-300 group-hover:bg-amber-400/20 group-hover:shadow-[0_0_20px_rgba(250,204,21,0.35)]'
-                          : 'bg-white/5 border border-white/5 text-neutral-400 group-hover:bg-amber-400/10 group-hover:text-amber-300 group-hover:border-amber-500/20'
-                        }`}
+                    {/* Subtle hover light reflection */}
+                    <div 
+                      className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-250 pointer-events-none"
+                      style={{
+                        background: 'linear-gradient(180deg, rgba(255,255,255,0.02) 0%, transparent 40%)'
+                      }}
+                    />
+
+                    {/* Icon - VISIBLE iOS Control Center chip for scissors & calendar, calm container for others */}
+                    <div
+                      className="relative z-10 w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-200 ease-out"
+                      style={{
+                        background: (card.id === 'hairstyle' || card.id === 'booking') 
+                          ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.10) 100%)' 
+                          : 'linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.02) 100%)',
+                        border: (card.id === 'hairstyle' || card.id === 'booking')
+                          ? '1px solid rgba(255, 255, 255, 0.3)'
+                          : '1px solid rgba(255, 255, 255, 0.08)',
+                        boxShadow: (card.id === 'hairstyle' || card.id === 'booking')
+                          ? 'inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.25), 0 3px 6px rgba(0, 0, 0, 0.3)'
+                          : 'inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.2), 0 1px 2px rgba(0, 0, 0, 0.2)',
+                        color: (card.id === 'hairstyle' || card.id === 'booking')
+                          ? 'rgba(255, 255, 255, 1)'
+                          : 'rgba(255, 255, 255, 0.65)',
+                        transition: 'all 0.2s ease-out',
+                      }}
+                      onMouseEnter={(e) => {
+                        if (card.id === 'hairstyle' || card.id === 'booking') {
+                          e.currentTarget.style.background = 'linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.12) 100%)';
+                          e.currentTarget.style.boxShadow = 'inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.25), 0 4px 8px rgba(0, 0, 0, 0.35)';
+                          e.currentTarget.style.transform = 'scale(1.05)';
+                        }
+                      }}
+                      onMouseLeave={(e) => {
+                        if (card.id === 'hairstyle' || card.id === 'booking') {
+                          e.currentTarget.style.background = 'linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.10) 100%)';
+                          e.currentTarget.style.boxShadow = 'inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.25), 0 3px 6px rgba(0, 0, 0, 0.3)';
+                          e.currentTarget.style.transform = 'scale(1)';
+                        }
+                      }}
                     >
                       {React.cloneElement(card.icon as React.ReactElement, { width: 20, height: 20 })}
                     </div>
-                      <div className="relative z-10">
-                        <h3 className="text-sm font-bold text-white leading-tight">{card.title}</h3>
-                        <p className="text-[10px] text-neutral-400 mt-0.5">{card.description}</p>
+
+                    {/* Text content */}
+                    <div className="relative z-10">
+                      <h3 
+                        className="text-sm font-semibold text-white leading-tight mb-0.5"
+                        style={{ textShadow: '0 1px 2px rgba(0, 0, 0, 0.3)' }}
+                      >
+                        {card.title}
+                      </h3>
+                      <p 
+                        className="text-[10px] leading-tight"
+                        style={{ 
+                          color: 'rgba(255, 255, 255, 0.5)',
+                          textShadow: '0 1px 1px rgba(0, 0, 0, 0.2)'
+                        }}
+                      >
+                        {card.description}
+                      </p>
                     </div>
                   </motion.button>
                 );

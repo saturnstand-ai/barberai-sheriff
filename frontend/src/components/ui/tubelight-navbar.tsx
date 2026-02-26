@@ -71,19 +71,18 @@ export function TubelightNavbar({
                     layoutId="tubelight"
                     className="absolute inset-0 rounded-full"
                     style={{
-                      background: 'rgba(212, 175, 55, 0.1)',
+                      background: 'rgba(255, 255, 255, 0.08)',
                     }}
                     initial={false}
                     transition={{
                       type: "spring",
-                      stiffness: 400,
-                      damping: 30,
+                      stiffness: 380,
+                      damping: 28,
                     }}
                   >
-                    {/* Top glow bar */}
-                    <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-8 h-1 rounded-full bg-sheriff-accent">
-                      <div className="absolute inset-0 rounded-full blur-sm bg-sheriff-accent" />
-                      <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-12 h-4 rounded-full blur-md bg-sheriff-accent/30" />
+                    {/* Top indicator bar - iOS system style, thicker for confidence */}
+                    <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-10 h-[3.5px] rounded-full bg-[rgba(255,255,255,0.9)]">
+                      <div className="absolute inset-0 rounded-full blur-[2.5px] bg-[rgba(255,255,255,0.6)]" />
                     </div>
                   </motion.div>
                 )}
@@ -91,12 +90,12 @@ export function TubelightNavbar({
                 <motion.div
                   animate={{
                     scale: isActive ? 1.1 : 1,
-                    color: isActive ? '#d4af37' : '#666666',
+                    color: isActive ? 'rgba(255, 255, 255, 0.95)' : '#666666',
                   }}
                   transition={{ duration: 0.2 }}
                   className="relative z-10"
                   style={{
-                    filter: isActive ? 'drop-shadow(0 0 8px rgba(212, 175, 55, 0.6))' : 'none',
+                    filter: isActive ? 'drop-shadow(0 1px 2px rgba(255, 255, 255, 0.2))' : 'none',
                   }}
                 >
                   <Icon size={20} strokeWidth={2} />
@@ -104,7 +103,7 @@ export function TubelightNavbar({
                 
                 <motion.span
                   animate={{
-                    color: isActive ? '#d4af37' : '#666666',
+                    color: isActive ? 'rgba(255, 255, 255, 0.95)' : '#666666',
                   }}
                   className="relative z-10 text-[10px] font-medium"
                 >

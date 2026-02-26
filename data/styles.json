@@ -105,5 +105,11 @@
     "title": "Небрежный стиль",
     "prompt_hint": "небрежная укладка, текстурированные волосы, messy hair, casual textured",
     "variants": ["Короткие волосы", "Средние волосы", "Длинные волосы"]
+  },
+  {
+    "id": "buzz_cut",
+    "title": "Buzz Cut (Баз кат)",
+    "prompt_hint": "очень короткая стрижка машинкой, buzz cut, clipper cut",
+    "variants": ["Лысина (под ноль)", "Buzz Cut", "Отросший Buzz Cut"]
   }
 ]

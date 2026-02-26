@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { GlowCard } from '../components/ui/glow-card';
-import { openExternal } from '../lib/telegram';
-import { ShinyButton } from '../components/ui/shiny-button';
+import { openExternal } from '../utils/telegram';
+import { PremiumButton } from '../components/ui/PremiumButton';
 
 interface PromotionsPageProps {
   onBack?: () => void;
@@ -104,42 +104,47 @@ const PromoCard: React.FC<{ promo: Promo; index: number }> = ({ promo, index }) 
                 onError={() => setImageError(true)}
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-6xl">🎁</div>
+              <div className="w-full h-full flex items-center justify-center">
+                <div className="text-center">
+                  <div className="text-sm font-medium text-white/40 tracking-wide">SHERIFF</div>
+                  <div className="text-xs text-white/25 mt-1">Изображение недоступно</div>
+                </div>
+              </div>
             )}
           </div>
 
           {/* Content - compact text below image */}
           <div className="flex-1 flex flex-col px-1">
-            <h3 className="text-xl font-bold text-white mb-1 leading-tight line-clamp-1">
+            <h3 className="text-lg font-medium text-white mb-1.5 leading-tight line-clamp-1 tracking-tight">
               {promo.title}
             </h3>
-            <p className="text-sm text-sheriff-text-secondary mb-2 leading-snug line-clamp-2">
+            <p className="text-sm text-white/60 mb-3 leading-relaxed line-clamp-2">
               {promo.description}
             </p>
             
             {/* Price */}
             <div className="mb-3">
-              <span className="text-3xl font-bold text-sheriff-accent tracking-tight">
+              <span className="text-2xl font-semibold text-white tracking-tight">
                 {promo.price}
               </span>
             </div>
 
             {/* Conditions (small text) */}
             {promo.conditions && (
-              <p className="text-xs text-sheriff-muted mb-3 leading-relaxed">
+              <p className="text-xs text-white/45 mb-3 leading-relaxed">
                 {promo.conditions}
               </p>
             )}
 
             {/* CTA Button */}
-            <ShinyButton
+            <PremiumButton
               fullWidth
               variant="primary"
               onClick={handleBooking}
               className="mt-2"
             >
               Записаться
-            </ShinyButton>
+            </PremiumButton>
           </div>
         </div>
       </GlowCard>
@@ -155,8 +160,8 @@ export const PromotionsPage: React.FC<PromotionsPageProps> = ({ onBack }) => {
         animate={{ opacity: 1, y: 0 }}
         className="text-center space-y-2"
       >
-        <h1 className="text-3xl font-bold text-white">
-          🎉 Акции
+        <h1 className="text-3xl font-medium text-white tracking-tight">
+          Акции
         </h1>
         <p className="text-sm text-sheriff-text-secondary mt-2">
           Выгодные предложения от барбершопа Sheriff
@@ -175,13 +180,13 @@ export const PromotionsPage: React.FC<PromotionsPageProps> = ({ onBack }) => {
       </motion.div>
 
       {onBack && (
-        <ShinyButton
+        <PremiumButton
           fullWidth
           variant="secondary"
           onClick={onBack}
         >
           ← Назад
-        </ShinyButton>
+        </PremiumButton>
       )}
     </div>
   );

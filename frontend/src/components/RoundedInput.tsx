@@ -20,7 +20,7 @@ export const RoundedInput: React.FC<RoundedInputProps> = ({
       )}
       <input
         {...props}
-        className={`w-full rounded-[var(--radius-lg)] bg-card-bg border border-border-subtle text-text-primary placeholder:text-text-secondary/60 px-4 py-3 text-sm focus:outline-none focus:border-accent/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
+        className={`w-full px-4 py-3 rounded-[18px] bg-white/10 backdrop-blur-[24px] text-white/90 placeholder-white/40 font-normal tracking-[-0.01em] leading-[1.45] shadow-[inset_0_1px_1px_rgba(255,255,255,0.25),_0_12px_30px_rgba(0,0,0,0.35)] outline-none transition-all duration-200 ease-out focus:bg-white/14 ${className}`}
       />
       {error && <p className="mt-1 text-xs text-red-400">{error}</p>}
     </div>
@@ -50,7 +50,7 @@ export const RoundedTextArea: React.FC<RoundedTextAreaProps> = ({
       <textarea
         {...props}
         style={{ minHeight }}
-        className={`w-full rounded-[var(--radius-lg)] bg-card-bg border border-border-subtle text-text-primary placeholder:text-text-secondary/60 px-4 py-3 text-sm focus:outline-none focus:border-accent/80 transition-all resize-none disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
+        className={`w-full min-h-[96px] px-4 py-3 rounded-[18px] bg-white/10 backdrop-blur-[24px] text-white/90 placeholder-white/40 font-normal tracking-[-0.01em] leading-[1.45] shadow-[inset_0_1px_1px_rgba(255,255,255,0.25),_0_12px_30px_rgba(0,0,0,0.35)] outline-none transition-all duration-200 focus:bg-white/14 resize-none ${className}`}
       />
       {error && <p className="mt-1 text-xs text-red-400">{error}</p>}
     </div>
